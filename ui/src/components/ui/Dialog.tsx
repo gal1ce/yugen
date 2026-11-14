@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
-import { motion } from 'motion/react'
-import { spring } from '../../lib/motion'
+import { motion, useIsPresent } from 'motion/react'
+import { leave, spring } from '../../lib/motion'
 import { X } from './icons'
 import { cn } from '../../lib/cn'
 import { IconButton } from './Button'
@@ -40,9 +40,17 @@ export function Dialog({
         return () => window.removeEventListener('keydown', on_key)
     }, [on_close, busy])
 
+    // on its way out (Overlays' AnimatePresence) it is only a picture of itself:
+    // a tap goes through to what it is leaving
+    const present = useIsPresent()
+
     return (
-        <div
-            className='fixed inset-0 z-60 grid animate-fade-in place-items-center bg-[var(--scrim)] p-6'
+        <motion.div
+            className='fixed inset-0 z-60 grid place-items-center bg-[var(--scrim)] p-6'
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: { duration: 0.16 } }}
+            exit={{ opacity: 0, transition: leave.fade }}
+            style={{ pointerEvents: present ? undefined : 'none' }}
             onClick={busy ? undefined : on_close}
             onContextMenu={(e) => e.preventDefault()}
         >
@@ -50,6 +58,7 @@ export function Dialog({
                 role='dialog'
                 initial={{ opacity: 0, scale: 0.94, y: 12 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.97, y: 6, transition: leave.fade }}
                 transition={spring.smooth}
                 className={cn('[zoom:var(--z-menus,1)] float relative w-full max-w-md rounded-(--r-menu) p-6', className)}
                 onClick={(e) => e.stopPropagation()}
@@ -67,7 +76,7 @@ export function Dialog({
                 )}
                 {children}
             </motion.div>
-        </div>
+        </motion.div>
     )
 }
 

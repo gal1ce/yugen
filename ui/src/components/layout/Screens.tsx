@@ -80,7 +80,7 @@ function SearchScreen() {
 }
 
 // a screen: its own scrolling box, its bar over the top of it, the page in it
-function Screen({ id, active, bar, children }: { id: string; active: boolean; bar: ReactNode; children: ReactNode }) {
+function Screen({ id, active, warm = false, bar, children }: { id: string; active: boolean; warm?: boolean; bar: ReactNode; children: ReactNode }) {
     const box = useRef<HTMLDivElement>(null)
     const floating = useStore(ui, (s) => s.bar_float)
 
@@ -119,7 +119,7 @@ function Screen({ id, active, bar, children }: { id: string; active: boolean; ba
     }, [id, floating])
 
     return (
-        <section data-screen={id} inert={!active} aria-hidden={!active || undefined} className={cn('phone-screen absolute inset-0', !active && 'phone-screen-off')}>
+        <section data-screen={id} inert={!active} aria-hidden={!active || undefined} className={cn('phone-screen absolute inset-0', !active && (warm ? 'phone-screen-warm' : 'phone-screen-off'))}>
             <ActiveContext.Provider value={active}>
                 <Scroll box={box} className='relative h-full overflow-x-hidden'>
                     {/* floating, the bar is held at the top of the box while the page goes under it;
@@ -160,7 +160,7 @@ function stack_screen(s: Pick<UiState, 'page' | 'view' | 'selection'>) {
 // a tab's screen. memo, and its page built once: going to another tab
 // renders the two screens whose turn it is, and only their frames - not
 // every page kept behind them
-const RootScreen = memo(function RootScreen({ id, active }: { id: Root; active: boolean }) {
+const RootScreen = memo(function RootScreen({ id, active, warm }: { id: Root; active: boolean; warm: boolean }) {
     const { bar, body } = useMemo(() => {
         const { bar, body } = root_screen(id)
         const where = LISTS[id]
@@ -168,11 +168,14 @@ const RootScreen = memo(function RootScreen({ id, active }: { id: Root; active: 
     }, [id])
 
     return (
-        <Screen id={id} active={active} bar={bar}>
+        <Screen id={id} active={active} warm={warm} bar={bar}>
             {body}
         </Screen>
     )
 })
+
+// how long a screen built ahead is drawn unseen
+const WARM = 700
 
 export function PhonePage() {
     const at = useStore(ui, root_of)
@@ -181,29 +184,44 @@ export function PhonePage() {
     const selection = useStore(ui, (s) => s.selection)
     const nebula = useStore(ui, (s) => s.nebula)
     const [kept, set_kept] = useState<Root[]>(() => (at ? [at] : []))
+    // the one being drawn unseen, once, as it is built ahead (see below)
+    const [warm, set_warm] = useState<Root | null>(null)
 
     // a tab opened for the first time is kept from then on
     if (at && !kept.includes(at)) set_kept([...kept, at])
 
     // and the others are built ahead, one at a time while the phone is idle,
-    // so even a tab's first opening is only a change of screen
+    // so even a tab's first opening is only a change of screen. each is drawn
+    // once as it is built, unseen (phone-screen-warm, index.css): a screen
+    // never drawn had its first tap wait on the gpu building the programs to
+    // draw it with and decoding its covers - 110ms of the 215 the worst first
+    // switch took on the phone was vulkan compiling pipelines
+    const built = useRef(kept)
+    built.current = kept
     useEffect(() => {
         let id = 0
+        let timer = 0
         const next = () => {
             id = requestIdleCallback(
-                () =>
-                    set_kept((now) => {
-                        const missing = ROOTS.find((r) => !now.includes(r))
-                        if (!missing) return now
+                () => {
+                    const missing = ROOTS.find((r) => !built.current.includes(r))
+                    if (!missing) return
+                    set_kept((now) => (now.includes(missing) ? now : [...now, missing]))
+                    set_warm(missing)
+                    // long enough for its tiles to be rastered, then put away
+                    // and on to the next
+                    timer = window.setTimeout(() => {
+                        set_warm(null)
                         next()
-                        return [...now, missing]
-                    }),
+                    }, WARM)
+                },
                 { timeout: 4000 },
             )
         }
         const start = window.setTimeout(next, 1500)
         return () => {
             clearTimeout(start)
+            clearTimeout(timer)
             cancelIdleCallback(id)
         }
     }, [])
@@ -219,7 +237,7 @@ export function PhonePage() {
         <div className='relative h-full min-h-0 overflow-hidden'>
             {nebula !== 'off' && <Nebula shown={drawn} strength={home ? 0.9 : 0.55} className='[mask-image:linear-gradient(#000,#000_25%,transparent_80%)]' />}
             {ROOTS.filter((r) => kept.includes(r)).map((r) => (
-                <RootScreen key={r} id={r} active={at === r} />
+                <RootScreen key={r} id={r} active={at === r} warm={warm === r} />
             ))}
             {stack && (
                 <Screen key={`${page}:${view}:${selection}`} id='stack' active bar={<ScreenBar back title={stack.title} />}>

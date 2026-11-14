@@ -1,3 +1,4 @@
+import { AnimatePresence } from 'motion/react'
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { Disc3, Download, Heart, Mic2, ImagePlus, ListEnd, ListMusic, ListPlus, ListStart, Minus, Pencil, Pin, PinOff, Play, Plus, Shuffle, Star, Trash2, Waveform } from '../ui/icons'
 import { useDismiss } from '../../hooks/dismiss'
@@ -174,62 +175,66 @@ export function ContextMenu() {
         set_place({ left: left / zoom, top: top / zoom })
     }, [menu])
 
-    if (!menu) return null
-
+    // kept while it goes (a sheet down, a menu faded): what it showed is the
+    // element it was last drawn with, so nothing in it reads the menu that is gone
     return (
-        <MenuPanel ref={panel} className='fixed w-56' style={place ?? { left: 0, top: 0, visibility: 'hidden' }}>
-            {menu.kind === 'song' && <SongMenu song={menu.song} within={menu.within} />}
+        <AnimatePresence>
+            {menu && (
+                <MenuPanel key='menu' ref={panel} className='fixed w-56' style={place ?? { left: 0, top: 0, visibility: 'hidden' }}>
+                    {menu.kind === 'song' && <SongMenu song={menu.song} within={menu.within} />}
 
-            {menu.kind === 'suggestion' && (
-                <>
-                    <MenuLabel>
-                        {menu.track.title} · {menu.track.artist || 'Unknown artist'}
-                    </MenuLabel>
-                    <MenuItem icon={<Download size={16} />} onClick={() => void download_suggestion(menu.track)}>
-                        Download
-                    </MenuItem>
-                </>
-            )}
+                    {menu.kind === 'suggestion' && (
+                        <>
+                            <MenuLabel>
+                                {menu.track.title} · {menu.track.artist || 'Unknown artist'}
+                            </MenuLabel>
+                            <MenuItem icon={<Download size={16} />} onClick={() => void download_suggestion(menu.track)}>
+                                Download
+                            </MenuItem>
+                        </>
+                    )}
 
-            {menu.kind === 'playlist' && (
-                <>
-                    <MenuLabel>{menu.playlist}</MenuLabel>
-                    <MenuItem icon={pins.includes(menu.playlist) ? <PinOff size={16} /> : <Pin size={16} />} onClick={() => toggle_pin(menu.playlist)}>
-                        {pins.includes(menu.playlist) ? 'Unpin playlist' : 'Pin playlist'}
-                    </MenuItem>
-                    <MenuItem icon={<Pencil size={16} />} onClick={() => ui.set({ editing: menu.playlist })}>
-                        Edit details
-                    </MenuItem>
-                    <MenuSep />
-                    <MenuItem danger icon={<Trash2 size={16} />} onClick={() => void delete_playlist(menu.playlist)}>
-                        Delete playlist
-                    </MenuItem>
-                </>
-            )}
+                    {menu.kind === 'playlist' && (
+                        <>
+                            <MenuLabel>{menu.playlist}</MenuLabel>
+                            <MenuItem icon={pins.includes(menu.playlist) ? <PinOff size={16} /> : <Pin size={16} />} onClick={() => toggle_pin(menu.playlist)}>
+                                {pins.includes(menu.playlist) ? 'Unpin playlist' : 'Pin playlist'}
+                            </MenuItem>
+                            <MenuItem icon={<Pencil size={16} />} onClick={() => ui.set({ editing: menu.playlist })}>
+                                Edit details
+                            </MenuItem>
+                            <MenuSep />
+                            <MenuItem danger icon={<Trash2 size={16} />} onClick={() => void delete_playlist(menu.playlist)}>
+                                Delete playlist
+                            </MenuItem>
+                        </>
+                    )}
 
-            {menu.kind === 'group' && (
-                <>
-                    <MenuLabel>{menu.title}</MenuLabel>
-                    <MenuItem icon={<Play size={16} />} onClick={() => void play_from(menu.tracks[0], menu.tracks)}>
-                        Play
-                    </MenuItem>
-                    <MenuItem icon={<Shuffle size={16} />} onClick={() => void shuffle_group(menu.tracks)}>
-                        Shuffle
-                    </MenuItem>
-                    <MenuItem icon={<ListStart size={16} />} onClick={() => queue_all(menu.tracks, true)}>
-                        Play next
-                    </MenuItem>
-                    <MenuItem icon={<ListEnd size={16} />} onClick={() => queue_all(menu.tracks, false)}>
-                        Add to queue
-                    </MenuItem>
-                </>
-            )}
+                    {menu.kind === 'group' && (
+                        <>
+                            <MenuLabel>{menu.title}</MenuLabel>
+                            <MenuItem icon={<Play size={16} />} onClick={() => void play_from(menu.tracks[0], menu.tracks)}>
+                                Play
+                            </MenuItem>
+                            <MenuItem icon={<Shuffle size={16} />} onClick={() => void shuffle_group(menu.tracks)}>
+                                Shuffle
+                            </MenuItem>
+                            <MenuItem icon={<ListStart size={16} />} onClick={() => queue_all(menu.tracks, true)}>
+                                Play next
+                            </MenuItem>
+                            <MenuItem icon={<ListEnd size={16} />} onClick={() => queue_all(menu.tracks, false)}>
+                                Add to queue
+                            </MenuItem>
+                        </>
+                    )}
 
-            {menu.kind === 'sidebar' && (
-                <MenuItem icon={<Plus size={16} />} onClick={() => void new_playlist()}>
-                    New playlist
-                </MenuItem>
+                    {menu.kind === 'sidebar' && (
+                        <MenuItem icon={<Plus size={16} />} onClick={() => void new_playlist()}>
+                            New playlist
+                        </MenuItem>
+                    )}
+                </MenuPanel>
             )}
-        </MenuPanel>
+        </AnimatePresence>
     )
 }

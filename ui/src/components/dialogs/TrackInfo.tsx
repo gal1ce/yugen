@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { motion } from 'motion/react'
-import { spring } from '../../lib/motion'
+import { motion, useIsPresent } from 'motion/react'
+import { leave, spring } from '../../lib/motion'
 import { FileText, Heart, ListPlus, MicVocal, Pause, Play, Star, X } from '../ui/icons'
 import { useDismiss } from '../../hooks/dismiss'
 import { counted, format_date, format_time } from '../../lib/format'
@@ -33,6 +33,7 @@ export function TrackInfo() {
     const [adding, set_adding] = useState(false)
     const stop_adding = useCallback(() => set_adding(false), [])
     const close = useCallback(() => ui.set({ info_open: false }), [])
+    const present = useIsPresent()
 
     useDismiss(adding, stop_adding)
 
@@ -55,8 +56,12 @@ export function TrackInfo() {
     const on_sleeve = album === 'Unknown album' && info?.album ? info.album : album
 
     return (
-        <div
-            className='fixed inset-0 z-60 grid animate-fade-in place-items-center bg-[var(--scrim)] p-8'
+        <motion.div
+            className='fixed inset-0 z-60 grid place-items-center bg-[var(--scrim)] p-8'
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: { duration: 0.16 } }}
+            exit={{ opacity: 0, transition: leave.fade }}
+            style={{ pointerEvents: present ? undefined : 'none' }}
             onClick={close}
             onContextMenu={(e) => e.preventDefault()}
         >
@@ -64,6 +69,7 @@ export function TrackInfo() {
                 role='dialog'
                 initial={{ opacity: 0, scale: 0.95, y: 14 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.97, y: 6, transition: leave.fade }}
                 transition={spring.smooth}
                 onClick={(e) => {
                     e.stopPropagation()
@@ -165,6 +171,6 @@ export function TrackInfo() {
                     </div>
                 </div>
             </motion.div>
-        </div>
+        </motion.div>
     )
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { createPortal } from 'react-dom'
-import { motion, useMotionValue } from 'motion/react'
-import { spring } from '../../lib/motion'
+import { motion, useIsPresent, useMotionValue } from 'motion/react'
+import { leave, spring } from '../../lib/motion'
 import { Check, ChevronRight } from './icons'
 import { cn } from '../../lib/cn'
 import { HoverGlass } from './HoverGlass'
@@ -35,6 +35,8 @@ export function MenuPanel({
     const phone = usePhone()
     const pull_y = useMotionValue(0)
     const dismiss = useCallback(() => window.dispatchEvent(new Event(DISMISS)), [])
+    // going away (ContextMenu's AnimatePresence), it takes no more taps
+    const present = useIsPresent()
     usePull(own, pull_y, dismiss, { enabled: phone })
 
     useImperativeHandle(ref, () => own.current as HTMLDivElement, [])
@@ -48,19 +50,20 @@ export function MenuPanel({
      */
     if (phone) {
         return createPortal(
-            <div className='fixed inset-0 z-50' onClick={onClick}>
+            <div className='fixed inset-0 z-50' onClick={onClick} style={{ pointerEvents: present ? undefined : 'none' }}>
                 <motion.div
                     aria-hidden
                     className='absolute inset-0 bg-black/45'
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
+                    exit={{ opacity: 0, transition: leave.sheet }}
                     transition={{ duration: 0.18 }}
                     onClick={(e) => {
                         e.stopPropagation()
                         window.dispatchEvent(new Event(DISMISS))
                     }}
                 />
-                <motion.div className='absolute inset-x-0 bottom-0' initial={{ y: '100%' }} animate={{ y: 0 }} transition={spring.sheet}>
+                <motion.div className='absolute inset-x-0 bottom-0' initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%', transition: leave.sheet }} transition={spring.sheet}>
                     <motion.div
                         ref={own}
                         role='menu'
@@ -92,6 +95,7 @@ export function MenuPanel({
             style={{ zoom: 'var(--z-menus, 1)', ...style }}
             initial={{ opacity: 0, scale: 0.94 }}
             animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.97, transition: leave.fade }}
             transition={spring.smooth}
             onClick={onClick}
             onPointerEnter={onPointerEnter}

@@ -7,6 +7,13 @@
 @import '@fontsource-variable/literata/opsz.css';
 @import 'tailwindcss';
 
+/* a press shows as the finger lands. chromium on a phone holds :active back
+   until it is sure the touch is not a scroll, so a quick tap often shows no
+   press at all, or shows it after the screen has already changed. lib/pressed
+   marks what is under the finger at once (data-pressed), and every active:
+   style here answers to either */
+@custom-variant active (&:active, &[data-pressed]);
+
 /* ---------- palettes ----------
    five of them, each a full set of tokens, picked in settings and set on the
    root as data-theme (App, useAppearance). the surfaces are neutrals that
@@ -570,13 +577,17 @@
     opacity: 1;
 }
 
-.flow-line:hover {
-    opacity: 0.85;
-    filter: none !important;
+@media (hover: hover) {
+    .flow-line:hover {
+        opacity: 0.85;
+        filter: none !important;
+    }
 }
 
-.flow-line[data-at='now']:hover {
-    opacity: 1;
+@media (hover: hover) {
+    .flow-line[data-at='now']:hover {
+        opacity: 1;
+    }
 }
 
 /* the qt build keeps its own beat (lib/frames): chromium's frame limit is off
@@ -840,20 +851,22 @@
 }
 
 :root[data-glass] .btn-fill,
-:root[data-glass] .btn:not(.btn-fill):hover {
-    background: linear-gradient(
-        -75deg,
-        color-mix(in oklab, var(--edge) 4%, color-mix(in oklab, var(--g) 5%, transparent)),
-        color-mix(in oklab, var(--edge) 9%, color-mix(in oklab, var(--g) 20%, transparent)),
-        color-mix(in oklab, var(--edge) 4%, color-mix(in oklab, var(--g) 5%, transparent))
-    );
-    -webkit-backdrop-filter: blur(3px);
-    backdrop-filter: blur(3px);
-    box-shadow:
-        inset 0 0.125em 0.125em color-mix(in oklab, var(--edge) 5%, transparent),
-        inset 0 -0.125em 0.125em color-mix(in oklab, var(--g) 50%, transparent),
-        0 0.25em 0.125em -0.125em color-mix(in oklab, var(--edge) 20%, transparent),
-        inset 0 0 0.1em 0.25em color-mix(in oklab, var(--g) 20%, transparent);
+@media (hover: hover) {
+    :root[data-glass] .btn:not(.btn-fill):hover {
+        background: linear-gradient(
+            -75deg,
+            color-mix(in oklab, var(--edge) 4%, color-mix(in oklab, var(--g) 5%, transparent)),
+            color-mix(in oklab, var(--edge) 9%, color-mix(in oklab, var(--g) 20%, transparent)),
+            color-mix(in oklab, var(--edge) 4%, color-mix(in oklab, var(--g) 5%, transparent))
+        );
+        -webkit-backdrop-filter: blur(3px);
+        backdrop-filter: blur(3px);
+        box-shadow:
+            inset 0 0.125em 0.125em color-mix(in oklab, var(--edge) 5%, transparent),
+            inset 0 -0.125em 0.125em color-mix(in oklab, var(--g) 50%, transparent),
+            0 0.25em 0.125em -0.125em color-mix(in oklab, var(--edge) 20%, transparent),
+            inset 0 0 0.1em 0.25em color-mix(in oklab, var(--g) 20%, transparent);
+    }
 }
 
 /* the accent button is the one solid thing on the glass: coloured through,
@@ -898,34 +911,43 @@
         --angle-2 0.5s var(--glass-ease);
 }
 
-:root[data-glass] .btn:hover::before {
-    opacity: 1;
-    background-position: 25%;
+@media (hover: hover) {
+    :root[data-glass] .btn:hover::before {
+        opacity: 1;
+        background-position: 25%;
+    }
 }
 
-:root[data-glass] .btn:active::before {
+:root[data-glass] .btn:active::before,
+:root[data-glass] .btn[data-pressed]::before {
     --angle-2: -15deg;
     background-position: 50% 15%;
 }
 
-:root[data-glass] .btn:hover {
-    box-shadow:
-        inset 0 0.125em 0.125em color-mix(in oklab, var(--edge) 5%, transparent),
-        inset 0 -0.125em 0.125em color-mix(in oklab, var(--g) 50%, transparent),
-        0 0.15em 0.05em -0.1em color-mix(in oklab, var(--edge) 25%, transparent),
-        inset 0 0 0.05em 0.1em color-mix(in oklab, var(--g) 50%, transparent);
+@media (hover: hover) {
+    :root[data-glass] .btn:hover {
+        box-shadow:
+            inset 0 0.125em 0.125em color-mix(in oklab, var(--edge) 5%, transparent),
+            inset 0 -0.125em 0.125em color-mix(in oklab, var(--g) 50%, transparent),
+            0 0.15em 0.05em -0.1em color-mix(in oklab, var(--edge) 25%, transparent),
+            inset 0 0 0.05em 0.1em color-mix(in oklab, var(--g) 50%, transparent);
+    }
 }
 
-:root[data-glass] .btn:hover::after {
-    --angle-1: -125deg;
+@media (hover: hover) {
+    :root[data-glass] .btn:hover::after {
+        --angle-1: -125deg;
+    }
 }
 
-:root[data-glass] .btn:active::after {
+:root[data-glass] .btn:active::after,
+:root[data-glass] .btn[data-pressed]::after {
     --angle-1: -75deg;
 }
 
 /* pressed, the piece tips back */
-:root[data-glass] .btn:active {
+:root[data-glass] .btn:active,
+:root[data-glass] .btn[data-pressed] {
     transform: perspective(24em) rotateX(25deg);
 }
 
@@ -1132,6 +1154,16 @@
     content-visibility: hidden;
 }
 
+/* one built ahead, drawn once where nobody sees it (layout/Screens): nothing
+   of it shows, but a layer that may yet fade in is one the compositor keeps
+   drawn, so its tiles are rastered - and the gpu's programs for drawing them
+   are built, and its covers decoded, before the tab is first pressed */
+.phone-screen-warm {
+    opacity: 0;
+    will-change: opacity;
+    pointer-events: none;
+}
+
 /* ---------- settings: the section picked from the index ----------
    for a moment the others step back and its card is ringed in the accent
    (pages/Settings spotlight), then everything settles again */
@@ -1295,9 +1327,14 @@
     backdrop-filter: none;
 }
 
-:root:not([data-glass]) .page-bar .search-field:hover,
 :root:not([data-glass]) .page-bar .search-field[data-open] {
     background: color-mix(in oklab, var(--fg) calc(11% - var(--lift, 0) * 3%), transparent);
+}
+
+@media (hover: hover) {
+    :root:not([data-glass]) .page-bar .search-field:hover {
+        background: color-mix(in oklab, var(--fg) calc(11% - var(--lift, 0) * 3%), transparent);
+    }
 }
 
 /* with liquid glass the field is a piece of glass of its own on the bare
@@ -1539,7 +1576,8 @@
         box-shadow: none !important;
     }
 
-    :root[data-glass] .btn:active {
+    :root[data-glass] .btn:active,
+:root[data-glass] .btn[data-pressed] {
         transform: none;
     }
 
@@ -1596,5 +1634,27 @@
 
     :root[data-glass][data-moving] .glass-dock {
         background-color: color-mix(in oklab, color-mix(in oklab, var(--accent) 20%, var(--bg)) 92%, transparent);
+    }
+}
+
+/* a finger has no hover, but a tapped element keeps :hover until the next
+   tap lands elsewhere: the rim and the sheen the pointer brings up on a bare
+   button would stand on it after the press. the rest of what hover does is
+   under (hover: hover) where it is written */
+@media (hover: none) {
+    :root[data-glass] .btn:not(.btn-fill):hover::after,
+    :root[data-glass] .btn:not(.btn-fill):hover::before {
+        content: none;
+    }
+}
+
+/* a phone's dialog is all but solid (94% of its fill): a frost under it is
+   not seen, and it was another pass over the screen on every frame of its
+   coming and going */
+@media (max-width: 639.98px) {
+    :root[data-glass] [role='dialog'].float {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+        background: color-mix(in oklab, var(--float-fill) 97%, transparent);
     }
 }

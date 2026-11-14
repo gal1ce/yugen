@@ -35,6 +35,18 @@ export const spring = {
 // a duration in seconds, at the pace
 export const paced = (seconds: number) => seconds * (pace || 1)
 
+// going away: quicker than coming, eased in, nothing left to settle - a
+// sheet or a dialog put away is already out of mind
+const EASE_IN = [0.4, 0, 1, 1] as const
+export const leave = {
+    get fade() {
+        return { duration: paced(0.14), ease: EASE_IN }
+    },
+    get sheet() {
+        return { duration: paced(0.24), ease: EASE_IN }
+    },
+}
+
 function rate(event: Event) {
     if (pace === 1 || pace === 0) return
 

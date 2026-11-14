@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { motion, useMotionValue } from 'motion/react'
+import { motion, useIsPresent, useMotionValue } from 'motion/react'
 import { usePull } from '../../hooks/pull'
 import { bridge } from '../../lib/bridge'
 import { cn } from '../../lib/cn'
-import { spring } from '../../lib/motion'
+import { leave, spring } from '../../lib/motion'
 import { useStore } from '../../lib/store'
 import { playlist_names_of } from '../../state/derive'
 import { add_to_playlist, artist_of, library, next_playlist_name, remove_from_playlist, sync_playlists, title_of, toggle_like } from '../../state/library'
@@ -23,6 +23,7 @@ import { Check, Heart, ListMusic, Plus, Search } from '../ui/icons'
 const LIKED = '\u0000liked'
 
 export function PlaylistPicker({ song }: { song: string }) {
+    const present = useIsPresent()
     const playlists = useStore(library, (s) => s.playlists)
     const covers = useStore(library, (s) => s.covers)
     const sleeves = useStore(library, (s) => s.playlist_covers)
@@ -146,9 +147,15 @@ export function PlaylistPicker({ song }: { song: string }) {
     )
 
     return (
-        <div className='fixed inset-0 z-60'>
-            <motion.div aria-hidden className='absolute inset-0 bg-black/50' initial={{ opacity: 0 }} animate={{ opacity: 1 }} onClick={close} />
-            <motion.div className='absolute inset-x-0 top-[calc(var(--safe-top)+0.5rem)] bottom-0' initial={{ y: '100%' }} animate={{ y: 0 }} transition={spring.sheet}>
+        <div className='fixed inset-0 z-60' style={{ pointerEvents: present ? undefined : 'none' }}>
+            <motion.div aria-hidden className='absolute inset-0 bg-black/50' initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: leave.sheet }} onClick={close} />
+            <motion.div
+                className='absolute inset-x-0 top-[calc(var(--safe-top)+0.5rem)] bottom-0'
+                initial={{ y: '100%' }}
+                animate={{ y: 0 }}
+                exit={{ y: '100%', transition: leave.sheet }}
+                transition={spring.sheet}
+            >
                 <motion.div ref={sheet} role='dialog' aria-label='Add to playlist' style={{ y }} className='flex h-full flex-col rounded-t-[1.75rem] bg-surface shadow-[0_-1px_0_var(--line-strong)]'>
                     <div className='flex h-6 shrink-0 items-center justify-center'>
                         <span aria-hidden className='h-1 w-10 rounded-full bg-line-strong' />

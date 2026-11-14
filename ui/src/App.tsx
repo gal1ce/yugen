@@ -510,12 +510,15 @@ function Overlays() {
     return (
         <>
             <AnimatePresence>{lyrics_open && <LyricsPage key='lyrics' />}</AnimatePresence>
-            {editing && <PlaylistDialog key={editing} name={editing} />}
-            {retitling && <TitleDialog key={retitling} name={retitling} />}
-            {picking && <PlaylistPicker key={picking} song={picking} />}
-            {profile_edit && <ProfileDialog />}
-            {info_open && <TrackInfo />}
-            {importing && <ImportDialog />}
+            {/* each goes as it came, rather than cut from the screen */}
+            <AnimatePresence>
+                {editing && <PlaylistDialog key={`edit:${editing}`} name={editing} />}
+                {retitling && <TitleDialog key={`title:${retitling}`} name={retitling} />}
+                {picking && <PlaylistPicker key={`pick:${picking}`} song={picking} />}
+                {profile_edit && <ProfileDialog key='profile' />}
+                {info_open && <TrackInfo key='info' />}
+                {importing && <ImportDialog key='import' />}
+            </AnimatePresence>
             {/* over the dialog that asked for it */}
             {crop && <CropDialog />}
             <ContextMenu />
