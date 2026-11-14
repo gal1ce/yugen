@@ -101,6 +101,18 @@ export function Progress() {
         return Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1) * length
     }
 
+    // where the drag last pointed: a drag the system takes away (android's
+    // webview cancels a pointer it decides is a scroll) still lands there
+    // rather than being dropped
+    const aimed = useRef(0)
+
+    const let_go = () => {
+        if (!dragging.current) return
+        dragging.current = false
+        box.current?.classList.remove('dragging')
+        void seek_to(aimed.current).then(() => hold_seek(null))
+    }
+
     return (
         <div className='flex w-full items-center gap-3 font-mono text-[0.6875rem] text-muted tabular-nums'>
             <span ref={elapsed} className='w-9 text-right'>
@@ -108,28 +120,30 @@ export function Progress() {
             </span>
             <div
                 ref={box}
-                className={cn('group relative flex h-4 flex-1 items-center', current && length ? 'cursor-pointer' : 'pointer-events-none')}
+                // touch-none: the drag is the bar's, never a scroll of the page
+                // under it. a phone's is taller than it looks, for a thumb
+                data-own-touch=''
+                className={cn('group relative flex h-4 flex-1 touch-none items-center max-sm:-my-3 max-sm:h-10', current && length ? 'cursor-pointer' : 'pointer-events-none')}
                 onPointerDown={(e) => {
                     if (!current || !length) return
                     e.currentTarget.setPointerCapture(e.pointerId)
                     dragging.current = true
                     box.current?.classList.add('dragging')
-                    hold_seek(target(e))
+                    aimed.current = target(e)
+                    hold_seek(aimed.current)
                 }}
-                onPointerMove={(e) => dragging.current && hold_seek(target(e))}
+                onPointerMove={(e) => {
+                    if (!dragging.current) return
+                    aimed.current = target(e)
+                    hold_seek(aimed.current)
+                }}
                 onPointerUp={(e) => {
                     if (!dragging.current) return
-                    dragging.current = false
-                    box.current?.classList.remove('dragging')
-
-                    const at = target(e)
-                    void seek_to(at).then(() => hold_seek(null))
+                    aimed.current = target(e)
+                    let_go()
                 }}
-                onPointerCancel={() => {
-                    dragging.current = false
-                    box.current?.classList.remove('dragging')
-                    hold_seek(null)
-                }}
+                onPointerCancel={let_go}
+                onLostPointerCapture={let_go}
             >
                 <div className='h-[3px] w-full overflow-hidden rounded-full bg-surface-3'>
                     {/* parked off to the left by an inline transform, the same property the
@@ -140,7 +154,7 @@ export function Progress() {
                 {/* the rail is as wide as the track, so a percentage of its own
                     width is a percentage of the track */}
                 <span ref={knob} className='pointer-events-none absolute inset-x-0 flex will-change-transform'>
-                    <span className='size-3 -translate-x-1/2 rounded-full bg-fg opacity-0 transition-opacity group-hover:opacity-100 group-[.dragging]:opacity-100' />
+                    <span className='size-3 -translate-x-1/2 rounded-full bg-fg opacity-0 transition-[opacity,scale] group-hover:opacity-100 group-[.dragging]:opacity-100 group-[.dragging]:scale-125 max-sm:opacity-100' />
                 </span>
             </div>
             <span className='w-9'>{format_time(length)}</span>

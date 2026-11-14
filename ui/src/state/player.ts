@@ -112,15 +112,62 @@ async function sync_loop(want: boolean) {
     await bridge().toggle_loop(want)
 }
 
+/*
+ * The press is shown at once and the backend is told after - but only ever
+ * the latest press. On a phone each call is a round trip through the app,
+ * and when that side was slow a run of presses queued up behind it and then
+ * played out one after another, every track of the run started and dropped
+ * in turn while the page was told about each of them coming back. Now a
+ * press made while one is still on its way replaces whatever was waiting:
+ * the backend hears about the track the listener stopped on, once.
+ */
+let wanted: string | null = null
+let sending: Promise<void> | null = null
+// until when a move the backend reports on its own is taken as the echo of
+// a play this side sent, rather than something the listener did elsewhere
+let sent_until = 0
+const ECHO_MS = 1500
+
+export const play_in_flight = () => !!sending || performance.now() < sent_until
+
+async function send_plays() {
+    while (wanted) {
+        const name = wanted
+        wanted = null
+
+        // the tags travel with the call: the backend needs them for the discord
+        // status and this side has already read them
+        const meta = library.get().meta[name] ?? []
+
+        try {
+            await bridge().play_music((await music_dir()) + name, meta[0] || name, meta[1] || '', meta[2] || '')
+        } catch {
+            // a track that will not load is passed over by the next poll
+        }
+
+        // pressed again while that was on its way: what follows it is not worth telling
+        if (wanted) continue
+
+        // what follows was worked out the moment the track was shown, before a
+        // phone's playlist had it: told again now that it does, or the playlist
+        // holds the one track and stops at its end
+        told = ''
+        void push_up_next()
+
+        // the far side builds a new sound per track and the new one never loops
+        loops = false
+        await sync_loop(player.get().looped).catch(() => {})
+        if (!wanted && player.get().current === name) set_position(0)
+    }
+
+    sent_until = performance.now() + ECHO_MS
+}
+
 export async function play_music(name: string) {
     // something else picked while a drifting track plays: it has crossed, and
     // whatever is still in the drift waits for the next skip
     const { crossing, drifted } = player.get()
     if (crossing && name !== crossing) player.set({ crossing: null, drift_return: null, drifted: [...drifted, crossing] })
-
-    // the tags travel with the call: the backend needs them for the discord
-    // status and this side has already read them
-    const meta = library.get().meta[name] ?? []
 
     // what is playing is shown before the backend has loaded it: the dock,
     // the rows and the lock screen's page follow the press, not the load
@@ -128,18 +175,12 @@ export async function play_music(name: string) {
     player.set({ current: name, paused: false })
     remember(name)
 
-    await bridge().play_music((await music_dir()) + name, meta[0] || name, meta[1] || '', meta[2] || '')
+    wanted = name
+    sending ??= send_plays().finally(() => {
+        sending = null
+    })
 
-    // what follows was worked out the moment the track was shown, before a
-    // phone's playlist had it: told again now that it does, or the playlist
-    // holds the one track and stops at its end
-    told = ''
-    void push_up_next()
-
-    // the far side builds a new sound per track and the new one never loops
-    loops = false
-    await sync_loop(player.get().looped)
-    set_position(0)
+    await sending
 }
 
 // playing out of a section pins it: the bar, the queue and the shuffle walk
@@ -617,22 +658,42 @@ export function start_player() {
 
     const unsubscribe = [player.subscribe(on_player), ui.subscribe(on_ui), library.subscribe(on_library)]
 
-    const interval = setInterval(async () => {
-        set_position(await bridge().get_position())
-        player.set({ length: await bridge().get_length() })
+    // one poll at a time: when the far side is slow, ticks that piled up
+    // behind it each read "finished" and each skipped - a run of tracks gone
+    let polling = false
+
+    const tick = async () => {
+        const status = bridge().get_status
+        const [at, length, finished] = status ? await status() : [await bridge().get_position(), await bridge().get_length(), await bridge().is_finished()]
+
+        // a play on its way: what came back is about the track it replaces
+        if (play_in_flight()) return
+
+        set_position(at)
+        player.set({ length })
 
         persist()
         push_state()
 
-        if (!(await bridge().is_finished())) return
+        if (!finished) return
 
         // miniaudio parks the cursor at the end of a track, so is_finished
         // drives the queue
         const { current, paused, looped } = player.get()
         if (!current || paused) return
 
-        if (looped) void replay()
+        if (looped) await replay()
         else skip(1)
+    }
+
+    const interval = setInterval(() => {
+        if (polling) return
+        polling = true
+        void tick()
+            .catch(() => {})
+            .finally(() => {
+                polling = false
+            })
     }, 1000)
 
     void bridge()
@@ -659,6 +720,9 @@ export function start_player() {
 export function adopt(name: string) {
     const { current, drift, crossing, drift_return, drifted } = player.get()
     if (!name || name === current) return
+    // the playlist reporting a track this side just asked for, or one it
+    // passed through on the way: the press is the truth until it has landed
+    if (play_in_flight()) return
     remember(name)
 
     if (drift[0] === name) {

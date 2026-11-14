@@ -69,6 +69,8 @@ export const cover_of = (name: string) => library.get().covers[name]
 
 // a handful in the air at a time: each is a thread on the far side
 const SCAN_BATCH = 8
+// a phone's covers, a batch to an answer: each answer lands as one redraw
+const COVER_BATCH = 48
 
 // a scan only ever lands once: a second one started while the first is still
 // fetching covers takes over, and the first stops writing
@@ -95,17 +97,24 @@ export async function fetch_songs() {
         const titles = await own_titles(dir)
         const tagged: Record<string, string> = {}
 
-        for (let i = 0; i < names.length; i += SCAN_BATCH) {
-            await Promise.all(
-                names.slice(i, i + SCAN_BATCH).map(async (name) => {
-                    const read = await bridge().get_metadata(dir + name)
-                    const own = titles[name]
-                    if (own) tagged[name] = read[0] ?? ''
-                    const tags = own ? [own, ...read.slice(1)] : read
-                    // unchanged tags keep the same array, so nothing drawn from them redraws
-                    meta[name] = known[name] && same_tags(known[name], tags) ? known[name] : tags
-                }),
-            )
+        const take = (name: string, read: string[]) => {
+            const own = titles[name]
+            if (own) tagged[name] = read[0] ?? ''
+            const tags = own ? [own, ...read.slice(1)] : read
+            // unchanged tags keep the same array, so nothing drawn from them redraws
+            meta[name] = known[name] && same_tags(known[name], tags) ? known[name] : tags
+        }
+
+        // a phone hands the whole library over in one answer; a call per
+        // track was a round trip through the app each
+        const all = bridge().get_library ? await bridge().get_library!().catch(() => null) : null
+
+        if (all) {
+            for (const name of names) take(name, all[name] ?? [])
+        } else {
+            for (let i = 0; i < names.length; i += SCAN_BATCH) {
+                await Promise.all(names.slice(i, i + SCAN_BATCH).map(async (name) => take(name, await bridge().get_metadata(dir + name))))
+            }
         }
 
         if (run !== scan_run) return { names, meta }
@@ -168,9 +177,15 @@ async function fetch_covers(names: string[], dir: string, run: number) {
     const on_disk = new Set(names)
     library.set(({ covers }) => ({ covers: Object.fromEntries(Object.entries(covers).filter(([name]) => on_disk.has(name))) }))
 
-    for (let i = 0; i < names.length; i += SCAN_BATCH) {
-        const batch = names.slice(i, i + SCAN_BATCH)
-        const art = await Promise.all(batch.map((name) => bridge().get_cover(dir + name).catch(() => '')))
+    // a phone answers for many at once, with pictures it has already cut
+    const many = bridge().get_covers
+    const step = many ? COVER_BATCH : SCAN_BATCH
+
+    for (let i = 0; i < names.length; i += step) {
+        const batch = names.slice(i, i + step)
+        const art = many
+            ? await many(batch.map((name) => dir + name)).catch(() => batch.map(() => ''))
+            : await Promise.all(batch.map((name) => bridge().get_cover(dir + name).catch(() => '')))
 
         if (run !== scan_run) return
 

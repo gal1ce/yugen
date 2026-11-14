@@ -99,6 +99,12 @@ export type Bridge = {
     // of it and nothing else (as_cover, and it arrives placeholder and all - see
     // picture()), and the card in front of the player, which wants the rest.
     get_info(artist: string, track_name: string): Promise<string>
+    // a phone's: one of a few last.fm methods (track.getsimilar,
+    // artist.getsimilar, artist.gettoptracks, track.getinfo, track.search)
+    // asked directly, the key added on the far side. last.fm's answer as json
+    // text, '' for none. lets the suggestions ask by the cleaned-up names and
+    // fall back to the artist when last.fm has nothing on the track
+    lastfm?(method: string, params: Record<string, string>): Promise<string>
     // what is coming out of the speakers right now: the last `count` frames the
     // engine mixed, folded to mono, as floats in -1..1. not exposed yet - see
     // lib/audio.ts for what the ui does with it and why it is optional here
@@ -112,6 +118,22 @@ export type Bridge = {
     // playlist can go on with the screen off and the page asleep. the desktop
     // has no such thing
     set_up_next?(around: string, previous: string, next: string[]): Promise<void>
+    // a phone's: [position, length, finished] in one round trip instead of three
+    get_status?(): Promise<[number, number, boolean]>
+    // a phone's: every track's [title, artist, album, seconds, added] at once,
+    // by file name, instead of a call per track
+    get_library?(): Promise<Record<string, string[]>>
+    // a phone's: the covers of many tracks at once, in order. each is a url of
+    // a picture already cut to size (see lib/thumbs), or '' for none
+    get_covers?(paths: string[]): Promise<string[]>
+    // a phone's: a playlist from spotify, youtube (music) or soundcloud,
+    // downloaded into the library and gathered under a playlist of its name,
+    // in the background. '' once started, or why it could not
+    import_playlist?(url: string): Promise<string>
+    import_status?(): Promise<ImportJob | null>
+    import_stop?(): Promise<void>
+    // a finished one put away
+    import_clear?(): Promise<void>
     // a phone's too: the page has its library in and drawn, and the opening
     // screen held over it can go
     app_ready?(): Promise<void>
@@ -130,6 +152,20 @@ export type SimilarTrack = {
     artist: string
     image: string
     match: string | number
+}
+
+// how far a playlist import has got (mobile/src/native/importer)
+export type ImportJob = {
+    url: string
+    name: string
+    state: 'reading' | 'fetching' | 'done' | 'failed' | 'stopped'
+    total: number
+    landed: number
+    owned: number
+    missed: number
+    current: string
+    error: string
+    fresh: number
 }
 
 export type FavoriteTrack = {

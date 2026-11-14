@@ -210,7 +210,7 @@ export function sample<T>(pool: T[], count: number) {
  * and so on, up to PER_ARTIST each. The order within an artist is kept, so the
  * list still reads closest-first; it just stops being one name at a time.
  */
-export function spread_artists(tracks: Suggestion[]) {
+export function spread_artists(tracks: Suggestion[], per_artist = PER_ARTIST) {
     const by_artist = new Map<string, Suggestion[]>()
 
     for (const track of tracks) {
@@ -223,7 +223,7 @@ export function spread_artists(tracks: Suggestion[]) {
 
     const dealt: Suggestion[] = []
 
-    for (let round = 0; round < PER_ARTIST; round++) {
+    for (let round = 0; round < per_artist; round++) {
         for (const held of by_artist.values()) {
             if (held[round]) dealt.push(held[round])
         }

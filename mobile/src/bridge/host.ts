@@ -1,4 +1,5 @@
 import { BackHandler } from 'react-native'
+import * as importer from '../native/importer'
 import * as lastfm from '../native/lastfm'
 import * as library from '../native/library'
 import * as player from '../native/player'
@@ -20,6 +21,9 @@ export const HANDLERS: Record<string, Handler> = {
     fetch_songs: () => library.scan(),
     get_metadata: (path: string) => library.metadata(path),
     get_cover: (path: string) => library.cover(path),
+    // a phone's own: the whole library's tags, and covers by the batch
+    get_library: () => library.all_metadata(),
+    get_covers: (paths: string[]) => library.covers(paths),
     update_track_cover: (path: string, base64: string) => library.set_cover(path, base64),
     set_track_title: (path: string, title: string) => library.set_title(path, title),
     get_track_titles: () => library.titles(),
@@ -37,6 +41,7 @@ export const HANDLERS: Record<string, Handler> = {
     get_position: () => player.position(),
     get_length: () => player.length(),
     is_finished: () => player.is_finished(),
+    get_status: () => player.status(),
     set_volume: (volume: number) => player.set_volume(volume),
     load_volume: () => player.load_volume(),
     shuffle: async (songs: string[]) => player.shuffle(songs),
@@ -93,10 +98,18 @@ export const HANDLERS: Record<string, Handler> = {
     search_sc: (query: string, count: number) => ytdlp.search_soundcloud(query, count),
     download_yt: (id: string) => ytdlp.download(`https://youtube.com/watch?v=${id}`),
     download_sc: (url: string) => ytdlp.download(url),
+    // a phone's own: a playlist from spotify, youtube (music) or soundcloud,
+    // downloaded into the library in the background (src/native/importer)
+    import_playlist: async (url: string) => importer.start(url),
+    import_status: async () => importer.status(),
+    import_stop: async () => importer.stop(),
+    import_clear: async () => importer.clear(),
 
     // last.fm, with the desktop's key (src/native/lastfm)
     get_similar: (path: string, limit: number) => lastfm.similar(path, limit),
     get_info: (artist: string, track: string) => lastfm.info(artist, track),
+    // a phone's own: any of a few last.fm methods, asked by the page
+    lastfm: (method: string, params: Record<string, string>) => lastfm.call(method, params),
 
     // back with nothing behind it: android's own back, which on 12 and later
     // puts a launcher's app in the background rather than ending it, so the

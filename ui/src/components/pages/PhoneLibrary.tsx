@@ -6,13 +6,15 @@ import { create_store, useStore } from '../../lib/store'
 import { group_art, playlist_art, useAlbums, useArtists, useLikedSongs } from '../../state/derive'
 import { added_of, fetch_songs, library } from '../../state/library'
 import { new_playlist } from '../../state/playlists'
+import { can_import, importer } from '../../state/importer'
+import { ImportCard } from '../dialogs/Import'
 import { open_group, open_own, open_playlist, open_view, ui, type MenuTarget } from '../../state/ui'
 import { player } from '../../state/player'
 import { last_played, plays, useMostPlayed } from '../../state/plays'
 import { Cover } from '../ui/Cover'
 import { More } from '../ui/More'
 import { Spin } from '../ui/Spin'
-import { ArrowsDownUp, Heart, LatePlayed, LayoutGrid, ListMusic, MostPlayed, Music2, Pin, Plus, RefreshCw, Rows, Search, X } from '../ui/icons'
+import { ArrowsDownUp, Download, Heart, LatePlayed, LayoutGrid, ListMusic, MostPlayed, Music2, Pin, Plus, RefreshCw, Rows, Search, X } from '../ui/icons'
 
 /*
  * Your library, on a phone: everything kept, in one list that is narrowed
@@ -187,6 +189,11 @@ export function LibraryActions() {
             <button type='button' aria-label={open ? 'Stop searching' : 'Search your library'} onClick={() => finding.set({ open: !open, query: '' })} className='grid size-11 place-items-center rounded-full text-fg active:bg-surface-2'>
                 {open ? <X size={20} /> : <Search size={20} />}
             </button>
+            {can_import() && (
+                <button type='button' aria-label='Import a playlist' onClick={() => importer.set({ open: true })} className='grid size-11 place-items-center rounded-full text-fg active:bg-surface-2'>
+                    <Download size={20} />
+                </button>
+            )}
             <button type='button' aria-label='New playlist' onClick={() => void new_playlist()} className='grid size-11 place-items-center rounded-full text-fg active:bg-surface-2'>
                 <Plus size={20} />
             </button>
@@ -229,6 +236,8 @@ export function PhoneLibrary() {
                     className='search-field mb-4 h-11 w-full rounded-(--r-search) bg-surface-2 px-4 text-[0.9375rem] text-fg outline-none placeholder:text-muted'
                 />
             )}
+
+            <ImportCard />
 
             <Collections />
 
@@ -281,22 +290,37 @@ export function PhoneLibrary() {
                     <ListMusic size={24} className='text-muted' />
                     <p className='text-[0.9375rem] text-fg-2'>{query ? `Nothing called “${query}”` : filter === 'playlists' ? 'No playlists yet' : 'Nothing here yet'}</p>
                     {filter === 'playlists' && !query && (
-                        <button type='button' onClick={() => void new_playlist()} className='btn btn-fill h-10 rounded-full bg-surface-3 px-5 text-[0.875rem]'>
-                            New playlist
-                        </button>
+                        <div className='flex gap-2'>
+                            <button type='button' onClick={() => void new_playlist()} className='btn btn-fill h-10 rounded-full bg-surface-3 px-5 text-[0.875rem]'>
+                                New playlist
+                            </button>
+                            {can_import() && (
+                                <button type='button' onClick={() => importer.set({ open: true })} className='btn h-10 rounded-full px-5 text-[0.875rem] text-fg-2 shadow-[inset_0_0_0_1px_var(--line)]'>
+                                    Import one
+                                </button>
+                            )}
+                        </div>
                     )}
                 </div>
             )}
 
-            <button
-                type='button'
-                onClick={() => void fetch_songs()}
-                disabled={loading}
-                className='mt-6 flex h-11 items-center gap-2.5 text-[0.875rem] text-muted active:text-fg disabled:opacity-60'
-            >
-                <Spin on={loading}><RefreshCw size={16} /></Spin>
-                {loading ? 'Scanning' : 'Rescan library'}
-            </button>
+            <div className='mt-6 flex flex-wrap gap-x-6'>
+                <button
+                    type='button'
+                    onClick={() => void fetch_songs()}
+                    disabled={loading}
+                    className='flex h-11 items-center gap-2.5 text-[0.875rem] text-muted active:text-fg disabled:opacity-60'
+                >
+                    <Spin on={loading}><RefreshCw size={16} /></Spin>
+                    {loading ? 'Scanning' : 'Rescan library'}
+                </button>
+                {can_import() && (
+                    <button type='button' onClick={() => importer.set({ open: true })} className='flex h-11 items-center gap-2.5 text-[0.875rem] text-muted active:text-fg'>
+                        <Download size={16} />
+                        Import a playlist
+                    </button>
+                )}
+            </div>
         </div>
     )
 }

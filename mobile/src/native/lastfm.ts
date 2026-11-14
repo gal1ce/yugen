@@ -69,3 +69,33 @@ export async function info(artist: string, track: string) {
     await update<Record<string, string>>(INFO, {}, (all) => void (all[key] = text))
     return text
 }
+
+/*
+ * The page's own questions, for the suggestions (ui/src/state/suggest): the
+ * methods it may ask, its parameters, the key added here so it never goes
+ * into the page. Answers are kept for the session - the same seed is asked
+ * about again every time its shelf is filled.
+ */
+const ALLOWED = new Set(['track.getsimilar', 'artist.getsimilar', 'artist.gettoptracks', 'track.getinfo', 'track.search'])
+const kept = new Map<string, string>()
+const KEPT_MAX = 400
+
+export async function call(method: string, params: Record<string, string>) {
+    if (!KEY || !ALLOWED.has(method.toLowerCase())) return ''
+
+    const clean: Record<string, string> = { method }
+    for (const [k, v] of Object.entries(params ?? {})) if (typeof v === 'string' || typeof v === 'number') clean[k] = String(v)
+
+    const id = JSON.stringify(clean)
+    const held = kept.get(id)
+    if (held !== undefined) return held
+
+    const data = await ask(clean)
+    // nothing came back: not kept, the next ask may reach it
+    if (data === null) return ''
+
+    const text = JSON.stringify(data)
+    if (kept.size >= KEPT_MAX) kept.delete(kept.keys().next().value!)
+    kept.set(id, text)
+    return text
+}

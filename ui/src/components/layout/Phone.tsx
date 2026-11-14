@@ -127,7 +127,7 @@ export function Dock() {
         <div
             className={cn(
                 'fixed inset-x-3 bottom-[calc(var(--safe-bottom)+5.125rem)] z-40 flex h-[3.625rem] items-center gap-0.5 overflow-hidden rounded-full pr-1 pl-[0.4375rem]',
-                glass ? 'float thin lens-glass' : 'float',
+                glass ? 'float thin lens-glass glass-dock' : 'float',
             )}
         >
             <motion.div
@@ -234,7 +234,7 @@ export function TabBar() {
             aria-label='Sections'
             className={cn(
                 'fixed inset-x-3 bottom-[calc(var(--safe-bottom)+0.75rem)] z-40 h-[3.875rem] rounded-full p-[0.3125rem]',
-                glass ? 'float thin lens-glass' : 'float',
+                glass ? 'float thin lens-glass glass-tabs' : 'float',
             )}
         >
             <div className='relative grid h-full grid-cols-5'>

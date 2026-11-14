@@ -11,11 +11,25 @@ export const INJECTED = `
     const waiting = new Map()
 
     // the app answers through here, and pushes the lock screen's commands
-    window.__yugen_reply = (id, ok, value) => {
+    const reply = (id, ok, value) => {
         const call = waiting.get(id)
         if (!call) return
         waiting.delete(id)
         ok ? call.resolve(value) : call.reject(new Error(value))
+    }
+    window.__yugen_reply = reply
+    // the answers that were ready together come over together: [id, ok, value][]
+    window.__yugen_replies = (list) => {
+        for (const [id, ok, value] of list) reply(id, ok, value)
+    }
+
+    // the calls made in one turn of the page go over as one message: each
+    // message is a hop across to the app and back
+    let outbox = []
+    const flush = () => {
+        const batch = outbox
+        outbox = []
+        window.ReactNativeWebView.postMessage(JSON.stringify(batch.length === 1 ? batch[0] : batch))
     }
 
     // the queue's own functions are optional on the desktop too; a missing one
@@ -29,7 +43,8 @@ export const INJECTED = `
                 return (...args) => new Promise((resolve, reject) => {
                     const id = next++
                     waiting.set(id, { resolve, reject })
-                    window.ReactNativeWebView.postMessage(JSON.stringify({ id, method, args }))
+                    outbox.push({ id, method, args })
+                    if (outbox.length === 1) queueMicrotask(flush)
                 })
             },
         }),

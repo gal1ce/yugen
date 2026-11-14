@@ -33,8 +33,11 @@ export function usePull(sheet: RefObject<HTMLElement | null>, y: MotionValue<num
             return false
         }
 
+        // a seek bar, the lyrics: things that take a drag for their own
+        const owned = (from: EventTarget | null) => from instanceof Element && !!from.closest('[data-own-touch]')
+
         const down = (e: TouchEvent) => {
-            if (e.touches.length !== 1 || scrolled(e.target)) return
+            if (e.touches.length !== 1 || scrolled(e.target) || owned(e.target)) return
             const t = e.touches[0]
             start = { x: t.clientX, y: t.clientY, t: e.timeStamp }
             pulling = false

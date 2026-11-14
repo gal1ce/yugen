@@ -1,6 +1,6 @@
-import { createAudioPlaylist, setAudioModeAsync, type AudioPlaylist } from 'expo-audio'
+import { createAudioPlaylist, setAudioModeAsync, type AudioPlaylist, type AudioPlaylistStatus } from 'expo-audio'
 import { File, Paths } from 'expo-file-system'
-import { cover, entry_of, metadata } from './library'
+import { entry_of, metadata, small_cover } from './library'
 import { load, save } from './store'
 
 /*
@@ -40,6 +40,18 @@ const hush = () => {
     quiet_until = Date.now() + QUIET_MS
     held = 0
 }
+/*
+ * The playlist as its last report had it. Every property of an expo-audio
+ * playlist read from here is a blocking hop onto the app's main thread
+ * (runBlocking on its queue), and they were read on every report, four times
+ * a second, and again for every poll the page made. With the main thread
+ * busy - the webview drawing, the lock screen's session being rebuilt - each
+ * read held this thread, and with it every answer to the page: presses of
+ * next went unanswered and then landed all at once. So the reports, which
+ * carry the whole status, are kept, and nothing is read back.
+ */
+let snap = { index: 0, count: 0, time: 0, duration: 0, playing: false }
+
 let on_remote: (cmd: string, arg: number) => void = () => {}
 let on_track: (path: string) => void = () => {}
 
@@ -55,15 +67,32 @@ async function the_voice() {
 
     await setAudioModeAsync({ shouldPlayInBackground: true, interruptionMode: 'doNotMix', playsInSilentMode: true })
 
-    voice = createAudioPlaylist({ sources: [], updateInterval: 250, loop: 'none' })
+    voice = createAudioPlaylist({ sources: [], updateInterval: 500, loop: 'none' })
     voice.volume = await load_volume()
 
-    voice.addListener('playlistStatusUpdate', (status) => {
+    voice.addListener('playlistStatusUpdate', (status: AudioPlaylistStatus) => {
+        snap = {
+            index: status.currentIndex,
+            count: status.trackCount,
+            time: status.currentTime,
+            duration: status.duration,
+            playing: status.playing,
+        }
         moved()
 
         // the end of the last track there is: not a pause from outside - the
         // page's poll takes it from here
-        const ended = !status.playing && status.currentIndex >= paths.length - 1 && status.duration > 0 && status.currentTime >= status.duration - 0.5
+        // only a report of this list as it is, and never one in the moment
+        // after a command: a late report of the track the page has just moved
+        // off read as this one having ended, and the page skipped it
+        const ended =
+            !status.playing &&
+            Date.now() >= quiet_until &&
+            status.trackCount === paths.length &&
+            paths[status.currentIndex] === up &&
+            status.currentIndex >= paths.length - 1 &&
+            status.duration > 0 &&
+            status.currentTime >= status.duration - 0.5
         if (ended) return void (finished = true)
 
         if (!status.isLoaded || status.isBuffering || finished || Date.now() < quiet_until || status.playing === wanted_playing) {
@@ -78,23 +107,21 @@ async function the_voice() {
         on_remote(status.playing ? 'play' : 'pause', 0)
     })
 
-    voice.addListener('trackChanged', () => moved())
-
     return voice
 }
 
 /*
- * Whether the playlist has gone to another track on its own. Told by path,
- * and read off the playlist as it is now rather than the event: set_up_next
- * takes items out from in front of the one playing, which shifts its index
- * without a transition, so the last index expo-audio reported goes stale (a
- * later move to that same index would never be reported), and an event raised
- * halfway through a rearrangement names an index of a list that is gone.
+ * Whether the playlist has gone to another track on its own. Told by path.
+ * A report is only believed when it counts as many items as this side holds:
+ * reports come over after the fact, and one raised in the middle of a
+ * rearrangement (set_up_next taking items out and putting others in, play
+ * clearing the list) names an index into a list that is gone. Up to the item
+ * playing, the old list and the new agree, so a stale report of those is
+ * still right.
  */
 function moved() {
-    if (!voice) return
-    const index = voice.currentIndex
-    const path = paths[index]
+    if (!voice || snap.count !== paths.length) return
+    const path = paths[snap.index]
     if (!path || path === up) return
 
     up = path
@@ -104,17 +131,26 @@ function moved() {
     on_track(path)
 }
 
-// the lock screen wants a picture it can open: the cover goes to a file first
+/*
+ * The lock screen wants a picture it can open. With modules/media the cover
+ * is already a file, cut small; a data url (a build without it) goes to one
+ * file per track, written once - this wrote a new file for every track that
+ * came up, and the cache grew by a cover a song for as long as the app ran.
+ */
 async function artwork_of(path: string) {
-    const data = await cover(path)
+    const data = await small_cover(path)
+    if (data.startsWith('file:')) return data
+
     const match = /^data:image\/(\w+);base64,(.*)$/.exec(data)
-    if (!match) return undefined
+    const entry = entry_of(path)
+    if (!match || !entry) return undefined
 
     try {
-        // a name per track, so the lock screen never shows a stale picture under a new title
-        const file = new File(Paths.cache, `now-${Date.now()}.${match[1] === 'png' ? 'png' : 'jpg'}`)
-        file.create()
-        file.write(match[2], { encoding: 'base64' })
+        const file = new File(Paths.cache, `art-${entry.id}-${entry.modified}.${match[1] === 'png' ? 'png' : 'jpg'}`)
+        if (!file.exists) {
+            file.create()
+            file.write(match[2], { encoding: 'base64' })
+        }
         return file.uri
     } catch {
         return undefined
@@ -127,10 +163,11 @@ async function show(path: string | undefined) {
 
     const [title, artist, album] = await metadata(path)
     const about = { title: title || path.replace(/^.*\//, ''), artist, albumTitle: album }
+    if (up !== path) return
     voice.updateLockScreenMetadata(about)
 
     const artworkUrl = await artwork_of(path)
-    if (artworkUrl && paths[voice.currentIndex] === path) voice.updateLockScreenMetadata({ ...about, artworkUrl })
+    if (artworkUrl && up === path) voice.updateLockScreenMetadata({ ...about, artworkUrl })
 }
 
 const source_of = (path: string) => {
@@ -149,7 +186,7 @@ export async function play(path: string, title: string, artist: string, album: s
 
     // already up: the playlist got here first, and the page is catching up
     const at = paths.indexOf(path)
-    if (at >= 0 && at === list.currentIndex) {
+    if (at >= 0 && at === snap.index && snap.count === paths.length) {
         list.play()
         return
     }
@@ -161,12 +198,14 @@ export async function play(path: string, title: string, artist: string, album: s
     const source = source_of(path)
     if (!source) return
 
+    clearTimeout(pending_next)
     list.clear()
     paths = [path]
     list.add(source)
     list.play()
+    snap = { index: 0, count: 1, time: 0, duration: entry_of(path)?.duration ?? 0, playing: true }
 
-    about_now = { title, artist, albumTitle: album }
+    about_now = { title: title || path.replace(/^.*\//, ''), artist, albumTitle: album }
     list.setActiveForLockScreen(true, about_now, LOCK_SCREEN)
     void show(path)
 }
@@ -187,7 +226,7 @@ function settle_lock_screen() {
     resettle = setTimeout(() => {
         if (!voice || !paths.length) return
         voice.setActiveForLockScreen(true, about_now, LOCK_SCREEN)
-        void show(paths[voice.currentIndex])
+        void show(up)
     }, 400) as unknown as number
 }
 
@@ -202,12 +241,28 @@ function settle_lock_screen() {
  * desktop-shaped call and not needed here.
  */
 export async function set_up_next(around: string, _previous: string, next: string[]) {
+    // a run of these comes in as the page settles (the track, the queue, the
+    // listing each moving it): only the last is worth the playlist's edits,
+    // each of which is a hop onto the main thread
+    asked_next = [around, next]
+    clearTimeout(pending_next)
+    pending_next = setTimeout(() => void apply_up_next(), 250) as unknown as number
+}
+
+let asked_next: [string, string[]] | null = null
+let pending_next = 0
+
+async function apply_up_next() {
+    if (!asked_next) return
+    const [around, next] = asked_next
+    asked_next = null
+
     const list = await the_voice()
-    const at = list.currentIndex
+    const at = paths.indexOf(up)
     const current = paths[at]
     // only a list worked out around the track playing here: one from a page
     // that is behind (asleep while this went on) waits for it to catch up
-    if (!current || current !== around) return
+    if (at < 0 || !current || current !== around) return
 
     const after = next.filter((p) => p !== current && source_of(p))
     const tail = paths.slice(at + 1)
@@ -241,6 +296,7 @@ export async function seek(position: number) {
     const list = await the_voice()
     finished = false
     hush()
+    snap = { ...snap, time: position }
     await list.seekTo(position)
 }
 
@@ -249,9 +305,11 @@ export async function set_loop(state: boolean) {
     ;(await the_voice()).loop = state ? 'single' : 'none'
 }
 
-export const position = async () => voice?.currentTime ?? 0
-export const length = async () => voice?.duration ?? 0
+// off the last report: no read of the playlist itself (see snap)
+export const position = async () => snap.time
+export const length = async () => snap.duration || (entry_of(up)?.duration ?? 0)
 export const is_finished = async () => finished
+export const status = async (): Promise<[number, number, boolean]> => [snap.time, await length(), finished]
 
 export async function set_volume(volume: number) {
     if (voice) voice.volume = volume

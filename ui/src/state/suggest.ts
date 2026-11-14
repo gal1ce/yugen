@@ -1,7 +1,8 @@
-import { bridge, music_dir, type SimilarTrack } from '../lib/bridge'
+import { bridge, music_dir } from '../lib/bridge'
 import {
     LANES,
     NEARBY,
+    PER_ARTIST,
     NEARBY_PAGE,
     PER_SEED,
     SEEDS,
@@ -18,7 +19,7 @@ import {
     type Mood,
     type Suggestion,
 } from '../lib/lastfm'
-import { fold, library_mark } from '../lib/names'
+import { asked, fold, library_mark } from '../lib/names'
 import type { View } from '../lib/prefs'
 import { create_store, memo_last } from '../lib/store'
 import { listed_now } from './derive'
@@ -137,6 +138,25 @@ const library_keys = () => {
     return library_keys_of(songs, meta)
 }
 
+// the same, by artist and the title without its brackets, the names cleaned
+// the way last.fm is asked: a song already here under a video's name is here
+const library_titles_of = memo_last((songs: string[], meta: Record<string, string[]>) => {
+    void meta
+
+    const keys = new Set<string>()
+    for (const name of songs) {
+        const named = asked(tag_title_of(name), artist_of(name))
+        keys.add(fold(named.artist) + base_title(named.track))
+    }
+
+    return keys
+})
+
+const library_titles = () => {
+    const { songs, meta } = library.get()
+    return library_titles_of(songs, meta)
+}
+
 /*
  * What a pass is drawn from, in two halves: 'marked' is everything the listener
  * has pointed at - liked, favourited, or put in a playlist - and 'rest' is the
@@ -179,13 +199,15 @@ function pick_seeds() {
 
 /*
  * The shelf is filled rather than filtered. Last.fm hardly ever carries a
- * picture on the similar list itself, so nearly every suggestion costs a
- * second request before it can be shown, and one with no picture is not shown
- * at all. The candidates are walked closest first, a few at a time, and the
- * walk stops the moment the shelf is full.
+ * picture on the similar list itself, so a suggestion costs a second request
+ * for one. The candidates are walked closest first, a few at a time, and the
+ * walk stops the moment the shelf is full of ones with pictures. One last.fm
+ * has no picture of is not thrown away for it - a close match without a
+ * sleeve beats a far one with - but it waits behind those that have one.
  */
 async function with_pictures(tracks: Suggestion[], wanted: number, alive: () => boolean) {
     const filled: Suggestion[] = []
+    const bare: Suggestion[] = []
     let next = 0
 
     await Promise.all(
@@ -197,62 +219,178 @@ async function with_pictures(tracks: Suggestion[], wanted: number, alive: () => 
                     picture(as_cover(await bridge().get_info(track.artist, track.title).catch(() => '')))
 
                 if (image) filled.push({ ...track, image })
+                else bare.push(track)
             }
         }),
     )
 
     // the lanes finish out of turn, so the order is put back afterwards
-    return filled.sort((a, b) => b.match - a.match)
+    const by_score = (a: Suggestion, b: Suggestion) => b.match - a.match
+    return [...filled.sort(by_score), ...bare.sort(by_score)].slice(0, wanted)
 }
 
 /*
- * One pass. The seeds go out one at a time, and what comes back is gathered
- * into one list, thinned to what is not on disk, held back from repeating what
- * the shelf has offered, spread so no one artist takes it over, and filled with
- * pictures until there are enough. 'skip' is cleared here rather than by the
- * caller: only this side knows whether holding those back would leave the
- * shelf half empty, and a repeat beats a gap.
+ * What last.fm would put next to one track of the library.
+ *
+ * The desktop's backend asks about a file by the names in its tags, and those
+ * are a video's names for a download: 'Artist - Song (Official Video)' by
+ * 'ArtistVEVO'. Last.fm knows no such track, and answered with nothing, or
+ * with whatever its autocorrect guessed. Where the page can ask last.fm
+ * itself (a phone), it asks by the names cleaned up (names.asked), and where
+ * a track has too little on it - a new release, a small artist - it goes to
+ * the artist: the artists last.fm puts next to them, and their best known
+ * tracks, weighed by how close each artist is.
  */
-async function gather(seeds: string[], wanted: number, skip: Set<string>, alive: () => boolean) {
-    const dir = await music_dir()
+const TRACK_ENOUGH = 20
+// up to how many seeds a pass may go to the artists for: each costs ten asks
+const DEEP_SEEDS = 8
+const NEAR_ARTISTS = 8
+const ARTIST_TRACKS = 6
 
+type Found = { name: string; artist: string; image: string; match: number }
+
+const read = (text: string) => {
+    try {
+        return text ? JSON.parse(text) : null
+    } catch {
+        return null
+    }
+}
+
+const list_of = <T,>(value: T | T[] | undefined): T[] => (Array.isArray(value) ? value : value ? [value] : [])
+
+const image_of = (images: unknown) =>
+    picture(list_of(images as { size?: string; '#text'?: string }[]).find((i) => i?.size === 'extralarge')?.['#text'] ?? '')
+
+async function similar_of(name: string, limit: number, deep: boolean): Promise<Found[]> {
+    const ask = bridge().lastfm
+
+    if (!ask) {
+        const dir = await music_dir()
+        return as_similar(await bridge().get_similar(dir + name, limit)).map((t) => ({
+            name: String(t?.name ?? ''),
+            artist: String(t?.artist ?? ''),
+            image: String(t?.image ?? ''),
+            match: Number(t?.match) || 0,
+        }))
+    }
+
+    const seed = asked(tag_title_of(name), artist_of(name))
+    if (!seed.track && !seed.artist) return []
+
+    const out: Found[] = []
+
+    if (seed.track && seed.artist) {
+        const data = read(await ask('track.getsimilar', { artist: seed.artist, track: seed.track, autocorrect: '1', limit: String(limit) }))
+        for (const t of list_of(data?.similartracks?.track)) {
+            out.push({ name: String(t?.name ?? ''), artist: String(t?.artist?.name ?? ''), image: image_of(t?.image), match: Number(t?.match) || 0 })
+        }
+    }
+
+    // a pass over many seeds has enough of them to go round without it
+    if (out.length >= TRACK_ENOUGH || !seed.artist || !deep) return out
+
+    // too little on the track: the artist's neighbourhood, each artist's best
+    // known tracks weighed by how near they stand and how far down their list
+    const near = read(await ask('artist.getsimilar', { artist: seed.artist, autocorrect: '1', limit: String(NEAR_ARTISTS * 2) }))
+    const artists = list_of(near?.similarartists?.artist)
+        .map((a) => ({ name: String(a?.name ?? ''), match: Number(a?.match) || 0 }))
+        .filter((a) => a.name)
+        .slice(0, NEAR_ARTISTS)
+
+    const tops = await in_lanes(artists, LANES, async (artist) => {
+        const data = read(await ask('artist.gettoptracks', { artist: artist.name, autocorrect: '1', limit: String(ARTIST_TRACKS) }))
+        return list_of(data?.toptracks?.track).map((t, rank) => ({
+            name: String(t?.name ?? ''),
+            artist: artist.name,
+            image: image_of(t?.image),
+            // under the track's own answers, which are about this song and not only its artist
+            match: artist.match * 0.6 * (1 - rank / (ARTIST_TRACKS * 2)),
+        }))
+    })
+
+    for (const list of tops) out.push(...(list ?? []))
+    return out
+}
+
+/*
+ * Another cut of the same song is not a suggestion: last.fm lists a song's
+ * live take, its remixes and every slowed or sped-up upload as close to it,
+ * because to its listeners they are. Unless the seed is one of those itself,
+ * they are left out, and so is the seed's own title under another name.
+ */
+const VERSION =
+    /\b(live|remix(?:ed)?|rmx|karaoke|instrumental|acoustic|a ?cappella|cover|slowed|sped[ -]?up|speed up|nightcore|8d|reverb|bass ?boosted|mashup|bootleg|tribute|backing track|demo|re-?edit|extended mix|radio edit|version|tiktok)\b/i
+
+// the title without what is in brackets: one song under its versions' names
+const base_title = (title: string) => fold(title.replace(/\s*[([][^()[\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, ''))
+
+/*
+ * One pass. The seeds go out a few at a time, and what comes back is pooled:
+ * a track named by several seeds is closer to the whole of them than one
+ * named by one, so their scores add up. Thinned to what is not on disk and
+ * not another cut of a seed, held back from repeating what the shelf has
+ * offered, spread so no one artist takes it over, and filled with pictures
+ * until there are enough. 'skip' is cleared here rather than by the caller:
+ * only this side knows whether holding those back would leave the shelf half
+ * empty, and a repeat beats a gap.
+ */
+async function gather(seeds: string[], wanted: number, skip: Set<string>, alive: () => boolean, per_artist = PER_ARTIST) {
     const answers = await in_lanes(seeds, LANES, (name) =>
-        bridge()
-            .get_similar(dir + name, between(PER_SEED))
-            .then(as_similar)
+        similar_of(name, between(PER_SEED), seeds.length <= DEEP_SEEDS)
             // no api key, no network, a track last.fm never heard of: a seed
             // with nothing to say, and the pass carries on
-            .catch(() => [] as SimilarTrack[]),
+            .catch(() => [] as Found[]),
     )
 
     if (!alive()) return []
 
     const owned = library_keys()
-    const seen = new Set<string>()
-    const found: Suggestion[] = []
+    const owned_titles = library_titles()
+    const seed_titles = new Set(seeds.map((name) => base_title(asked(tag_title_of(name), artist_of(name)).track)))
+    const seed_versions = seeds.some((name) => VERSION.test(tag_title_of(name)))
+
+    const pooled = new Map<string, Suggestion & { seeds: number }>()
 
     for (const answer of answers) {
+        // a seed counts once towards a track, however many times its answer names it
+        const named = new Set<string>()
+
         for (const track of answer ?? []) {
             // parsed text rather than a typed answer: every field is whatever
             // last.fm happened to put there, including nothing
             const title = String(track?.name ?? '').trim()
             const artist = String(track?.artist ?? '').trim()
             if (!title) continue
+            if (!seed_versions && VERSION.test(title)) continue
+
+            const base = base_title(title)
+            if (seed_titles.has(base)) continue
 
             const key = fold(artist + title)
-            if (seen.has(key) || owned.has(key)) continue
+            const same = fold(artist) + base
+            if (owned.has(key) || owned_titles.has(same) || named.has(same)) continue
+            named.add(same)
 
-            seen.add(key)
-            found.push({ key, title, artist, image: picture(String(track?.image ?? '')), match: Number(track?.match) || 0 })
+            const match = Number(track?.match) || 0
+            const held = pooled.get(same)
+            if (held) {
+                held.match += match
+                held.seeds++
+                if (!held.image) held.image = picture(String(track?.image ?? ''))
+            } else {
+                pooled.set(same, { key, title, artist, image: picture(String(track?.image ?? '')), match, seeds: 1 })
+            }
         }
     }
 
+    const found: Suggestion[] = [...pooled.values()].map(({ seeds: _, ...track }) => track)
     const unseen = found.filter((track) => !skip.has(track.key))
     const pool = unseen.length >= wanted ? unseen : found
 
     if (pool === found) skip.clear()
 
-    const candidates = spread_artists(pool.sort((a, b) => b.match - a.match)).slice(0, wanted * 4)
+    const candidates = spread_artists(pool.sort((a, b) => b.match - a.match), per_artist).slice(0, wanted * 3)
     const shown = await with_pictures(candidates, wanted, alive)
 
     for (const track of shown) skip.add(track.key)
@@ -473,7 +611,9 @@ export async function load_queue_suggestions(name: string) {
     const run = ++queue_run
     queue_suggest.set({ for: name, tracks: [], busy: true })
 
-    const tracks = await gather([name], 5, queue_served, () => run === queue_run).catch(() => [] as Suggestion[])
+    // one track's neighbours: two of any one artist at most, or half the row
+    // is the artist already playing
+    const tracks = await gather([name], 5, queue_served, () => run === queue_run, 2).catch(() => [] as Suggestion[])
     if (run !== queue_run) return
 
     queue_cache.set(name, tracks)

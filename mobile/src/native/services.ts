@@ -79,6 +79,13 @@ export async function add_to_playlist(name: string, song: string) {
     return ok
 }
 
+// the whole list at once, in this order (an import keeps its source's)
+export async function set_playlist_songs(name: string, songs: string[]) {
+    await update<Playlists>(PLAYLISTS, {}, (all) => {
+        if (all[name]) all[name].songs = songs
+    })
+}
+
 export async function remove_from_playlist(name: string, song: string) {
     let ok = false
     await update<Playlists>(PLAYLISTS, {}, (all) => {

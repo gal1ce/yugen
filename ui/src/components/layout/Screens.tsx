@@ -52,7 +52,7 @@ export function ScreenBar({ title, large = false, back = false, actions }: { tit
             data-back={back || undefined}
             className='phone-bar absolute inset-x-0 top-0 z-30 h-[calc(var(--safe-top)+4.25rem)] pt-[calc(var(--safe-top)+0.5rem)]'
         >
-            {floating && <div aria-hidden className={cn('phone-bar-body pointer-events-none absolute', glass ? 'float thin lens-glass' : 'float')} />}
+            {floating && <div aria-hidden className={cn('phone-bar-body pointer-events-none absolute', glass ? 'float thin lens-glass glass-head' : 'float')} />}
             <div className='phone-bar-row relative flex h-full items-center gap-1'>
                 {back && (
                     <button type='button' aria-label='Back' {...press(go_back)} className='grid size-11 shrink-0 place-items-center rounded-full text-fg active:bg-surface-2'>

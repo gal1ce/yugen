@@ -26,6 +26,15 @@ import { shrink_to_blob, THUMB_EDGES, type ThumbSize } from './shrink'
 
 const THUMB_LANES = 3
 
+/*
+ * A phone hands covers over already cut (mobile/modules/media): a url of the
+ * biggest one, named <key>-lg.jpg, with the -md and -sm cuts beside it. Those
+ * need nothing done here - the size asked for is the name next door.
+ */
+const is_url = (data: string) => /^(file|https?|content):/.test(data)
+const CUT = /-lg\.jpg$/
+const cut_of = (data: string, size: ThumbSize) => (CUT.test(data) ? data.replace(CUT, `-${size}.jpg`) : data)
+
 const SIZES = Object.keys(THUMB_EDGES) as ThumbSize[]
 
 const thumbs = { sm: new Map<string, string>(), md: new Map<string, string>(), lg: new Map<string, string>() }
@@ -95,6 +104,8 @@ async function shrink(data: string, size: ThumbSize): Promise<Blob> {
 // a couple at a time, so a library arriving all at once does not hold the
 // thread for every cover in it before the first one is on screen
 export function thumb_of(data: string, size: ThumbSize = 'lg', { background = false } = {}) {
+    if (is_url(data)) return Promise.resolve(cut_of(data, size))
+
     const job = jobs[size].get(data)
 
     if (job) {
@@ -162,13 +173,14 @@ function start(run: () => void) {
  * The card size goes first: the row size is cut from it.
  */
 export function warm_thumbs(covers: string[]) {
-    for (const data of covers) if (data) void thumb_of(data, 'md', { background: true })
-    for (const data of covers) if (data) void thumb_of(data, 'sm', { background: true })
+    for (const data of covers) if (data && !is_url(data)) void thumb_of(data, 'md', { background: true })
+    for (const data of covers) if (data && !is_url(data)) void thumb_of(data, 'sm', { background: true })
 }
 
 // the size asked for if it is made, else the nearest bigger one, else any
 export function thumb_ready(data?: string, size: ThumbSize = 'lg') {
     if (!data) return undefined
+    if (is_url(data)) return cut_of(data, size)
 
     const order = [size, ...SIZES.filter((other) => THUMB_EDGES[other] > THUMB_EDGES[size]), ...SIZES.filter((other) => THUMB_EDGES[other] < THUMB_EDGES[size]).reverse()]
 
@@ -182,7 +194,7 @@ export function useThumb(data?: string, size: ThumbSize = 'lg') {
     const [, landed] = useReducer((count: number) => count + 1, 0)
 
     useEffect(() => {
-        if (!data || thumbs[size].has(data)) return
+        if (!data || is_url(data) || thumbs[size].has(data)) return
 
         let live = true
         void thumb_of(data, size).then(() => live && landed())

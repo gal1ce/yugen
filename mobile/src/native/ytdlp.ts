@@ -33,15 +33,19 @@ export async function search_soundcloud(query: string, count: number) {
     ]).catch(() => [])
 }
 
-// "done", or "" when it failed - what download_with_ytdlp answers
-export async function download(url: string) {
+// the names the files were given in the library's folder, none when it failed
+export async function download_names(url: string) {
     try {
-        const made = await YtDlp.download(url)
-        return made.length ? 'done' : ''
+        return await YtDlp.download(url)
     } catch (e) {
         console.warn('yt-dlp could not download', url, e)
-        return ''
+        return []
     }
+}
+
+// "done", or "" when it failed - what download_with_ytdlp answers
+export async function download(url: string) {
+    return (await download_names(url)).length ? 'done' : ''
 }
 
 // once a launch, in the background: a newer yt-dlp if there is one

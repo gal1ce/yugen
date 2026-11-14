@@ -83,19 +83,43 @@ function Window() {
         }
     }, [])
 
-    const on_message = async (event: WebViewMessageEvent) => {
-        let call: Call
+    /*
+     * Answers go back the way calls come in: together. Every injectJavaScript
+     * is a hop onto the main thread and a script evaluated in the page, and the
+     * page asks in bursts - a poll, a scan, a run of covers - so what is ready
+     * within the same turn here is sent as one script.
+     */
+    const outbox = useRef<[number, boolean, unknown][]>([])
+    const reply = (id: number, ok: boolean, value: unknown) => {
+        outbox.current.push([id, ok, value ?? null])
+        if (outbox.current.length > 1) return
+        setTimeout(() => {
+            const batch = outbox.current
+            outbox.current = []
+            send(`window.__yugen_replies(${JSON.stringify(batch)})`)
+        }, 0)
+    }
+
+    const run = async (call: Call) => {
+        // the page has its library in and drawn: the opening screen can go
+        if (call.method === 'app_ready') {
+            set_ready(true)
+            return reply(call.id, true, null)
+        }
+
+        const [ok, value] = await answer(call)
+        reply(call.id, ok, value)
+    }
+
+    const on_message = (event: WebViewMessageEvent) => {
+        let calls: Call | Call[]
         try {
-            call = JSON.parse(event.nativeEvent.data)
+            calls = JSON.parse(event.nativeEvent.data)
         } catch {
             return
         }
 
-        // the page has its library in and drawn: the opening screen can go
-        if (call.method === 'app_ready') set_ready(true)
-
-        const [ok, value] = call.method === 'app_ready' ? [true, null] : await answer(call)
-        send(`window.__yugen_reply(${call.id}, ${ok}, ${JSON.stringify(value ?? null)})`)
+        for (const call of Array.isArray(calls) ? calls : [calls]) void run(call)
     }
 
     return (

@@ -25,9 +25,10 @@ import { seek_to } from '../../state/player'
  * their light, their size, their blur - is css on a data attribute, so a line
  * turning over costs a class change and the compositor does the rest.
  *
- * The wheel takes the column away from the song for a moment, to read ahead
- * or back; a few seconds after the last notch it springs back to the line in
- * force. A click on any line goes there.
+ * The wheel, or a finger, takes the column away from the song for a moment,
+ * to read ahead or back; a flick carries on and slows the way a list does. A
+ * few seconds after it is let go it springs back to the line in force. A
+ * click or a tap on any line goes there.
  *
  * Nothing runs while nothing moves.
  */
@@ -37,6 +38,10 @@ const OMEGA = 10
 const ZETA = 0.82
 // seconds after the last notch before the column goes back to the song
 const RELEASE = 2.6
+// after a finger: reading back through a song on a phone takes longer
+const TOUCH_RELEASE = 4.5
+// how fast a flick dies away, per second
+const FRICTION = 4.2
 // where the line being sung sits, as a share of the box's height
 const ANCHOR = 0.36
 const GAP = 0.45
@@ -60,6 +65,12 @@ function make_flow() {
         until: 0,
         frame: 0,
         last: 0,
+        // a finger on the column: the lines follow it exactly, no spring
+        held: false,
+        // what a flick left behind, in px a second, spent in tick
+        glide: 0,
+        // when the last drag ended, so the tap it was not is not taken as one
+        dragged: 0,
 
         // the stack: each line's top as if they were laid one under the next
         measure() {
@@ -81,6 +92,9 @@ function make_flow() {
             const at = flow.live
             const anchor_top = flow.tops[Math.max(at, 0)] ?? 0
             const now = performance.now() / 1000
+            // read away from the song: every line in focus and lit alike, so
+            // the ones being read are readable (and no blur is redrawn per frame)
+            flow.box?.toggleAttribute('data-reading', flow.held || flow.offset !== 0)
 
             flow.springs = Array.from({ length: flow.count }, (_, i) => {
                 const held = flow.springs[i] ?? { y: 0, v: 0, to: 0, at: 0, from: 0 }
@@ -89,6 +103,8 @@ function make_flow() {
 
                 if (entering) return { y: to + 90, v: 0, to, at: now + Math.min(i * 0.035, 0.6), from: to + 90 }
                 if (held.to === to) return held
+                // under a finger, or carried by one: straight there
+                if (flow.held || flow.glide) return { y: to, v: 0, to, at: now, from: to }
 
                 return { ...held, to, at: now + wait, from: held.y }
             })
@@ -96,14 +112,43 @@ function make_flow() {
             if (!flow.frame) flow.frame = next_frame(flow.tick)
         },
 
-        // the wheel takes the column away from the song, no further than the
-        // first line or the last, until a moment after the last notch
-        wheel(delta: number) {
+        // the column taken away from the song, no further than the first line
+        // or the last; whether it hit either end
+        shift(delta: number) {
             const last = flow.tops[flow.tops.length - 1] ?? 0
             const anchor_top = flow.tops[Math.max(flow.live, 0)] ?? 0
+            const want = flow.offset + delta
 
-            flow.offset = Math.min(Math.max(flow.offset + delta, -anchor_top), last - anchor_top)
+            flow.offset = Math.min(Math.max(want, -anchor_top), last - anchor_top)
+            return flow.offset !== want
+        },
+
+        // the wheel takes the column away until a moment after the last notch
+        wheel(delta: number) {
+            flow.glide = 0
+            flow.shift(delta)
             flow.until = performance.now() / 1000 + RELEASE
+            flow.place(false)
+        },
+
+        // a finger: the column follows it, and is flung on with what speed it
+        // had when it let go
+        grab() {
+            flow.held = true
+            flow.glide = 0
+            flow.until = Infinity
+        },
+
+        drag(delta: number) {
+            flow.shift(delta)
+            flow.place(false)
+        },
+
+        fling(speed: number) {
+            flow.held = false
+            flow.dragged = performance.now()
+            flow.glide = Math.abs(speed) > 120 ? speed : 0
+            flow.until = performance.now() / 1000 + TOUCH_RELEASE
             flow.place(false)
         },
 
@@ -117,8 +162,16 @@ function make_flow() {
 
             let moving = false
 
-            // the wheel lets go: the column goes back to the song
-            if (flow.offset && now > flow.until) {
+            // a flick spends itself
+            if (flow.glide) {
+                const hit = flow.shift(flow.glide * dt)
+                flow.glide *= Math.exp(-FRICTION * dt)
+                if (hit || Math.abs(flow.glide) < 30) flow.glide = 0
+                flow.place(false)
+            }
+
+            // let go of: the column goes back to the song
+            if (flow.offset && !flow.held && now > flow.until) {
                 flow.offset = 0
                 flow.place(false)
             }
@@ -149,7 +202,7 @@ function make_flow() {
                 if (node) node.style.translate = `0 ${s.y.toFixed(2)}px`
             })
 
-            if (moving || flow.offset) flow.frame = next_frame(flow.tick)
+            if (moving || flow.glide || (flow.offset && !flow.held)) flow.frame = next_frame(flow.tick)
             else flow.last = 0
         },
 
@@ -174,7 +227,11 @@ export function LyricFlow({ lines, className, size, soft }: { lines: Line[]; cla
         while (index + 1 < lines.length && lines[index + 1].at <= seconds + 0.2) index++
 
         if (index !== engine.current!.live) {
-            engine.current!.live = index
+            const flow = engine.current!
+            // read away from the song: the lines being read stay where they
+            // are while the song moves on under them
+            if (flow.offset) flow.offset -= (flow.tops[Math.max(index, 0)] ?? 0) - (flow.tops[Math.max(flow.live, 0)] ?? 0)
+            flow.live = index
             inked.current = -1
             set_active(index)
         }
@@ -220,13 +277,92 @@ export function LyricFlow({ lines, className, size, soft }: { lines: Line[]; cla
 
     useEffect(() => () => engine.current!.stop(), [])
 
+    /*
+     * A finger, by the touch events themselves: on android a pointer that
+     * moves up or down is taken by the webview for a scroll and cancelled, and
+     * the sheet around this would read the drag as a pull to close it. Caught
+     * first and kept (non-passive), the drag is the column's.
+     */
+    useEffect(() => {
+        const flow = engine.current!
+        const box = flow.box
+        if (!box) return
+
+        let from: { x: number; y: number } | null = null
+        let dragging = false
+        let last = { y: 0, t: 0 }
+        let speed = 0
+
+        const down = (e: TouchEvent) => {
+            if (e.touches.length !== 1) return
+            const t = e.touches[0]
+            from = { x: t.clientX, y: t.clientY }
+            dragging = false
+            last = { y: t.clientY, t: e.timeStamp }
+            speed = 0
+            // a finger on a gliding column stops it where it is
+            if (flow.glide) {
+                flow.glide = 0
+                flow.grab()
+                dragging = true
+            }
+        }
+
+        const move = (e: TouchEvent) => {
+            if (!from) return
+            const t = e.touches[0]
+
+            if (!dragging) {
+                const dx = t.clientX - from.x
+                const dy = t.clientY - from.y
+                if (Math.hypot(dx, dy) < 8) return
+                // across: the faces' own, or nobody's
+                if (Math.abs(dx) > Math.abs(dy)) {
+                    from = null
+                    return
+                }
+                dragging = true
+                flow.grab()
+            }
+
+            e.preventDefault()
+            const dt = Math.max(e.timeStamp - last.t, 1)
+            // px a second, eased so one jittery event does not decide a flick
+            speed = speed * 0.4 + ((last.y - t.clientY) / dt) * 1000 * 0.6
+            flow.drag(last.y - t.clientY)
+            last = { y: t.clientY, t: e.timeStamp }
+        }
+
+        const up = (e: TouchEvent) => {
+            if (!from) return
+            from = null
+            if (!dragging) return
+            dragging = false
+            // a finger that stopped before it lifted throws nothing
+            flow.fling(e.timeStamp - last.t > 80 ? 0 : speed)
+        }
+
+        box.addEventListener('touchstart', down, { passive: true })
+        box.addEventListener('touchmove', move, { passive: false })
+        box.addEventListener('touchend', up)
+        box.addEventListener('touchcancel', up)
+
+        return () => {
+            box.removeEventListener('touchstart', down)
+            box.removeEventListener('touchmove', move)
+            box.removeEventListener('touchend', up)
+            box.removeEventListener('touchcancel', up)
+        }
+    }, [])
+
     return (
         <div
             ref={(node) => {
                 engine.current!.box = node
             }}
             data-soft={soft ? '' : undefined}
-            className={cn('relative overflow-hidden', className)}
+            data-own-touch=''
+            className={cn('relative touch-pan-x overflow-hidden', className)}
             onWheel={(e) => engine.current!.wheel(e.deltaY * (e.deltaMode === 1 ? 40 : 1))}
         >
             {lines.map((line, i) => {
@@ -245,7 +381,12 @@ export function LyricFlow({ lines, className, size, soft }: { lines: Line[]; cla
                         data-focus={d > 0 ? 'soft' : undefined}
                         style={{ '--d': Math.min(d, 5) } as React.CSSProperties}
                         onClick={() => {
+                            // the end of a drag, not a tap
+                            if (performance.now() - engine.current!.dragged < 350) return
                             engine.current!.offset = 0
+                            engine.current!.glide = 0
+                            engine.current!.until = 0
+                            engine.current!.place(true)
                             void seek_to(line.at)
                         }}
                         className={cn('flow-line block w-full text-left font-serif font-medium', size)}

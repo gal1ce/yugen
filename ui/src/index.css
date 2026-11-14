@@ -560,6 +560,16 @@
     filter: blur(calc(var(--d, 0) * 0.5px));
 }
 
+[data-reading] .flow-line {
+    opacity: 0.7;
+    scale: 1;
+    filter: none !important;
+}
+
+[data-reading] .flow-line[data-at='now'] {
+    opacity: 1;
+}
+
 .flow-line:hover {
     opacity: 0.85;
     filter: none !important;
@@ -1409,32 +1419,130 @@
 }
 
 
-/* a phone's glass, drawn the cheap way. a tab switch there stalled on the
-   gpu, not on script (long frames of 300-400ms with no script in them): the
-   rim's ring was a mask cut out of a conic gradient on every piece of
-   glass, and the shadows were wide blurs, each rastered again for every new
-   page at the phone's pixel density. measured on the device over five tab
-   switches: 2.8-3.2s spent in long frames, worst ~400ms; with these 0.6s,
-   worst ~95ms. the rim is the same light in the same corners, as hard
-   inset lines; the shadows are shorter; the sheen does not blend */
+/* a phone's glass, drawn the cheap way, and each piece of it its own.
+   a tab switch there stalled on the gpu, not on script (long frames of
+   300-400ms with no script in them): the rim's ring was a mask cut out of a
+   conic gradient on every piece of glass, and the shadows were wide blurs,
+   each rastered again for every new page at the phone's pixel density. so no
+   piece here has the conic ring, and the shadows are short. and since the
+   ring was the same on everything - the tabs, the dock, the bar, a dialog, a
+   tile, every filled button - everything read as the same plastic. each now
+   has the one quality its job needs:
+     the tabs     the thickest smoke, the anchor of the screen, lit along the top
+     the dock     the same capsule tinted by the cover, so it reads as the record
+     the head     a light frost the page shows through, ruled off underneath
+     a dialog     nearly solid, a hairline round it, it is read
+     a tile       no glass at all: a tint of the text on the page
+     a button     a tint, lit along its top, no rim and no sheen
+     the search   a shallow well pressed into the page */
 @media (max-width: 639.98px) {
     :root, :root[data-theme] { --shadow-panel: 0 12px 22px -14px rgb(0 0 0 / 0.7); }
     [class*="shadow-[0_"] { box-shadow: 0 10px 16px -12px rgb(0 0 0 / 0.75) !important; }
+    * { mix-blend-mode: normal !important; }
+
     :root[data-glass] .panel::after,
     :root[data-glass] .float::after,
     :root[data-glass] .search-field::after,
     :root[data-glass] .hover-glass::after,
     :root[data-glass] .btn-fill::after,
-    :root[data-glass] .btn:not(.btn-fill):hover::after {
-      mask: none !important; -webkit-mask: none !important; padding: 0 !important; background: none !important;
-      box-shadow: inset 1px 1px 0 0 color-mix(in oklab, var(--edge) var(--rim-strength, 40%), transparent), inset -1px -1px 0 0 color-mix(in oklab, var(--edge) calc(var(--rim-strength, 40%) * 0.6), transparent), inset 0 0 0 1px color-mix(in oklab, var(--edge) 8%, transparent) !important;
+    :root[data-glass] .btn:not(.btn-fill):hover::after,
+    :root[data-glass] .btn-fill::before,
+    :root[data-glass] .btn:not(.btn-fill):hover::before {
+        content: none !important;
     }
-    * { mix-blend-mode: normal !important; }
-    :root[data-glass] .panel, :root[data-glass] .float, :root[data-glass] .search-field {
-      box-shadow: inset 0 1px 0 color-mix(in oklab, var(--edge) 6%, transparent), inset 0 -1px 0 color-mix(in oklab, var(--g) 50%, transparent), var(--shadow-panel) !important;
+
+    /* what floats and has not been given a material below: a dialog, a
+       popover. nearly solid, with a hairline round it and light along its top */
+    :root[data-glass] .float {
+        background: color-mix(in oklab, var(--float-fill) 94%, transparent);
+        -webkit-backdrop-filter: blur(18px) saturate(1.3);
+        backdrop-filter: blur(18px) saturate(1.3);
+        box-shadow:
+            inset 0 1px 0 color-mix(in oklab, var(--edge) 9%, transparent),
+            inset 0 0 0 1px color-mix(in oklab, var(--edge) 7%, transparent),
+            0 24px 40px -24px rgb(0 0 0 / 0.8) !important;
     }
-    :root[data-glass] .lens-glass {
-      box-shadow: inset 0 1px 0 color-mix(in oklab, var(--edge) 30%, transparent), inset 0 0 0 1px color-mix(in oklab, var(--edge) 6%, transparent), inset 0 -1px 0 color-mix(in oklab, var(--g) 70%, transparent), var(--shadow-panel) !important;
+
+    :root[data-glass] .panel {
+        box-shadow: var(--shadow-panel) !important;
     }
-    :root[data-glass] .btn-fill { box-shadow: inset 0 1px 0 color-mix(in oklab, var(--edge) 6%, transparent), inset 0 -1px 0 color-mix(in oklab, var(--g) 50%, transparent) !important; }
+
+    /* a filled button: a tint, lit along its top */
+    :root[data-glass] .btn-fill:not(.btn-accent) {
+        background: color-mix(in oklab, var(--fg) 9%, transparent);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+        box-shadow: inset 0 1px 0 color-mix(in oklab, var(--edge) 8%, transparent) !important;
+    }
+
+    /* the tabs */
+    :root[data-glass] .glass-tabs {
+        background:
+            linear-gradient(color-mix(in oklab, var(--edge) 6%, transparent), transparent 60%),
+            color-mix(in oklab, var(--bg) 62%, transparent);
+        -webkit-backdrop-filter: blur(14px) saturate(1.5);
+        backdrop-filter: blur(14px) saturate(1.5);
+        box-shadow:
+            inset 0 1px 0 color-mix(in oklab, var(--edge) 16%, transparent),
+            0 14px 26px -12px rgb(0 0 0 / 0.75) !important;
+    }
+
+    /* the piece under the tab that is open: a soft lighter patch of the same
+       smoke, no edge of its own */
+    :root[data-glass] .glass-tabs .btn-fill {
+        background: color-mix(in oklab, var(--edge) 11%, transparent);
+        box-shadow: inset 0 1px 0 color-mix(in oklab, var(--edge) 10%, transparent) !important;
+    }
+
+    /* the dock: the cover's colour in the smoke, and its light along the top */
+    :root[data-glass] .glass-dock {
+        background:
+            linear-gradient(color-mix(in oklab, var(--accent) 16%, transparent), transparent 70%),
+            color-mix(in oklab, color-mix(in oklab, var(--accent) 20%, var(--bg)) 68%, transparent);
+        -webkit-backdrop-filter: blur(14px) saturate(1.5);
+        backdrop-filter: blur(14px) saturate(1.5);
+        box-shadow:
+            inset 0 1px 0 color-mix(in oklab, var(--accent) 30%, color-mix(in oklab, var(--edge) 12%, transparent)),
+            0 12px 22px -12px rgb(0 0 0 / 0.7) !important;
+    }
+
+    /* the head over the page: a light frost the page shows through, ruled
+       off along its foot rather than ringed */
+    :root[data-glass] .glass-head {
+        background: color-mix(in oklab, var(--bg) 72%, transparent);
+        -webkit-backdrop-filter: blur(16px) saturate(1.4);
+        backdrop-filter: blur(16px) saturate(1.4);
+        box-shadow:
+            inset 0 -1px 0 color-mix(in oklab, var(--edge) 8%, transparent),
+            0 10px 18px -14px rgb(0 0 0 / 0.6) !important;
+    }
+
+    /* a tile on the page: no glass, a tint of the text */
+    :root[data-glass] .float.on-page {
+        background: color-mix(in oklab, var(--fg) 6%, transparent);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+        box-shadow: none !important;
+    }
+
+    :root[data-glass] .btn:active {
+        transform: none;
+    }
+
+    /* the segmented control's raised choice */
+    :root[data-glass] .seg-thumb.btn-fill {
+        background: color-mix(in oklab, var(--fg) 14%, transparent);
+        box-shadow: inset 0 1px 0 color-mix(in oklab, var(--edge) 12%, transparent), 0 1px 3px rgb(0 0 0 / 0.25) !important;
+    }
+
+    /* a finger has no hover: the piece that follows the pointer stays away */
+    .hover-glass {
+        display: none;
+    }
+
+    /* the search: a well pressed into the page */
+    :root[data-glass] .search-field {
+        background: color-mix(in oklab, var(--fg) 7%, transparent);
+        box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.28), inset 0 -1px 0 color-mix(in oklab, var(--edge) 5%, transparent) !important;
+    }
 }

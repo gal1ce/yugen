@@ -37,6 +37,8 @@ import { set_pace, spring } from './lib/motion'
 import { Nebula } from './components/fx/Nebula'
 import { CropDialog } from './components/dialogs/Crop'
 import { PlaylistDialog, ProfileDialog, TitleDialog } from './components/dialogs/Edit'
+import { ImportDialog } from './components/dialogs/Import'
+import { importer, watch_import } from './state/importer'
 import { TrackInfo } from './components/dialogs/TrackInfo'
 import { GroupsPage } from './components/pages/Groups'
 import { HomePage } from './components/pages/Home'
@@ -262,6 +264,7 @@ function useStartup() {
             void sync_view_covers()
             void load_favorites()
             void sync_keybinds()
+            watch_import()
 
             const restoring = restore(scanned.names)
             void show_when_ready(scanned.names, restoring)
@@ -493,6 +496,7 @@ function Overlays() {
     const crop = useStore(ui, (s) => !!s.crop)
     const info_open = useStore(ui, (s) => s.info_open)
     const lyrics_open = useStore(ui, (s) => s.lyrics_open)
+    const importing = useStore(importer, (s) => s.open)
 
     // with the lyrics up nothing underneath is seen, so nothing underneath is drawn -
     // once it has finished sliding in
@@ -511,6 +515,7 @@ function Overlays() {
             {picking && <PlaylistPicker key={picking} song={picking} />}
             {profile_edit && <ProfileDialog />}
             {info_open && <TrackInfo />}
+            {importing && <ImportDialog />}
             {/* over the dialog that asked for it */}
             {crop && <CropDialog />}
             <ContextMenu />

@@ -69,7 +69,7 @@ const SuggestionCard = memo(function SuggestionCard({ track, index }: { track: S
         >
             <div className='relative aspect-square overflow-hidden rounded-md bg-surface-2 shadow-[0_8px_20px_-12px_rgb(0_0_0/0.55)]'>
                 <img
-                    src={track.image}
+                    src={track.image || undefined}
                     alt=''
                     loading='lazy'
                     decoding='async'
@@ -107,7 +107,7 @@ const SuggestionRow = memo(function SuggestionRow({ track, index, tight }: { tra
                 style={{ animationDelay: `${Math.min(index, 6) * 50}ms` }}
                 onContextMenu={(e) => !state.held && context({ kind: 'suggestion', track })(e)}
             >
-                <img src={track.image} alt='' loading='lazy' decoding='async' className='size-8 shrink-0 rounded-md bg-surface-3 object-cover' />
+                <img src={track.image || undefined} alt='' loading='lazy' decoding='async' className='size-8 shrink-0 rounded-md bg-surface-3 object-cover' />
                 <div className='min-w-0 flex-1'>
                     <p className='truncate text-[0.8125rem]'>{track.title}</p>
                     <p className='truncate text-[0.75rem] text-muted'>{state.note}</p>
@@ -130,7 +130,7 @@ const SuggestionRow = memo(function SuggestionRow({ track, index, tight }: { tra
             <span className='text-center font-mono text-[0.75rem] text-muted tabular-nums max-sm:hidden'>{index + 1}</span>
             <div className='flex min-w-0 items-center gap-3'>
                 <img
-                    src={track.image}
+                    src={track.image || undefined}
                     alt=''
                     loading='lazy'
                     decoding='async'

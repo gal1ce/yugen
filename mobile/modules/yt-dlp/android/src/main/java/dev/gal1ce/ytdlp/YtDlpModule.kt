@@ -74,7 +74,16 @@ class YtDlpModule : Module() {
     }
 
     file.delete()
-    return file.name
+
+    // the store renames a file whose name is taken in the folder ("x (1).mp3"):
+    // the name it ended up with is the one the library will know it by
+    return try {
+      resolver.query(uri, arrayOf(MediaStore.Audio.Media.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0) else null
+      } ?: file.name
+    } catch (_: Exception) {
+      file.name
+    }
   }
 
   override fun definition() = ModuleDefinition {
@@ -95,6 +104,8 @@ class YtDlpModule : Module() {
               "-x", "--audio-format", "mp3",
               "--embed-thumbnail", "--embed-metadata",
               "--no-warnings",
+              // a watch url out of a playlist carries the list; only the one track
+              "--no-playlist",
               "-o", "${work.absolutePath}/%(title)s [%(id)s].%(ext)s",
               url,
             )
