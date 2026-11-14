@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { next_beat } from './fx'
+import { next_beat, on_beat } from './fx'
 
 /*
  * Where the track is. The backend is polled once a second, far too coarse to
@@ -18,8 +18,12 @@ let clock: Clock = { at: 0, from: 0, running: false }
 // pointer rather than the track
 let held: number | null = null
 
-const painters = new Set<(seconds: number) => void>()
+// each painter, and how many times a second it wants the figure (0: every
+// frame, or every beat where there is one)
+const painters = new Map<(seconds: number) => void, number>()
 let frame = 0
+// a slow painter's wait, when only slow ones are left
+let timer = 0
 
 export const position = (now = performance.now()) =>
     clock.running ? clock.at + (now - clock.from) / 1000 : clock.at
@@ -29,7 +33,7 @@ export const shown_position = (now?: number) => held ?? position(now)
 
 function paint(now?: number) {
     const at = shown_position(now)
-    for (const painter of painters) painter(at)
+    for (const painter of painters.keys()) painter(at)
 }
 
 // out of sight (the window hidden) nothing is drawn, so nothing is counted
@@ -37,16 +41,49 @@ function paint(now?: number) {
 // go on to the next track, and this would otherwise go on at the display's rate
 const due = () => clock.running && painters.size > 0 && !document.hidden
 
-// on the painters' beat where there is one (a phone's thirty a second): the
-// bar moves a pixel every second or so, and a frame asked for at the
-// display's rate only to find it had not was a main frame of the page's each
+// the gap the slowest wanted pace allows, or 0 when anything wants every frame
+function gap() {
+    let most = 0
+    for (const fps of painters.values()) {
+        if (!fps) return 0
+        most = Math.max(most, fps)
+    }
+    return 1000 / most
+}
+
+/*
+ * On the painters' beat where there is one (a phone's thirty a second), and
+ * where nothing wants that - the dock's hairline moves a pixel every second or
+ * so - on a timer a few times a second, with no frame asked for at all. A
+ * phone's webview draws the whole window again for every frame asked for,
+ * changed or not: the hairline alone kept it drawing thirty times a second.
+ */
 function loop(now: number) {
-    paint(now)
-    frame = due() ? next_beat(loop, now) : 0
+    frame = 0
+    if (on_beat(now)) paint(now)
+    schedule()
+}
+
+function tick() {
+    timer = 0
+    paint()
+    schedule()
+}
+
+function schedule() {
+    if (frame || timer || !due()) return
+    const wait = gap()
+    if (wait) timer = window.setTimeout(tick, wait)
+    else frame = next_beat(loop)
 }
 
 function wake() {
-    if (!frame && due()) frame = next_beat(loop, 0)
+    // something faster than the timer's pace may have come: it goes on the beat
+    if (timer && !gap()) {
+        clearTimeout(timer)
+        timer = 0
+    }
+    schedule()
     if (!clock.running) paint()
 }
 
@@ -74,7 +111,7 @@ export function hold_position(seconds: number | null) {
 
 // a painter writes the figure into the dom itself. nothing here is a render,
 // and nothing is scheduled at all unless something is playing and in sight
-export function useClock(painter: (seconds: number) => void) {
+export function useClock(painter: (seconds: number) => void, fps = 0) {
     const current = useRef(painter)
 
     useEffect(() => {
@@ -84,7 +121,7 @@ export function useClock(painter: (seconds: number) => void) {
     useEffect(() => {
         const draw = (seconds: number) => current.current(seconds)
 
-        painters.add(draw)
+        painters.set(draw, fps)
         draw(shown_position())
         wake()
 

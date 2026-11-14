@@ -36,7 +36,8 @@ function DockProgress() {
 
         drawn.current = step
         if (fill.current) fill.current.style.transform = `translateX(${share * 100 - 100}%)`
-    })
+        // a pixel a second or so: four looks are plenty, and ask for no frame
+    }, 4)
 
     return (
         <span aria-hidden className='pointer-events-none absolute inset-x-7 bottom-[3px] h-0.5 overflow-hidden rounded-full bg-surface-3'>

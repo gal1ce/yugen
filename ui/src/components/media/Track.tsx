@@ -164,7 +164,7 @@ const usePlaying = (name: string) => useStore(player, (s) => (s.current === name
 // the whole page again for any one thing that moves, frost and all, and three
 // bars bobbing at 120 a second kept its gpu at full stretch for as long as a
 // track played (traced: 15ms a frame, every frame). on the painters' beat they
-// move thirty times a second with the cover's light, and not at all while a
+// move with the cover's light (fifteen times a second on a phone), and not at all while a
 // finger is on the page (App)
 export function Bars({ still, className }: { still?: boolean; className?: string }) {
     const box = useRef<HTMLSpanElement>(null)
@@ -174,7 +174,7 @@ export function Bars({ still, className }: { still?: boolean; className?: string
 
         // thirty a second is plenty for a bob this slow, and every frame it
         // moves is a frame the whole window is composited again
-        return add_painter(30, (now) => {
+        return add_painter(COARSE ? 15 : 30, (now) => {
             const bars = box.current?.children
             if (!bars) return
 

@@ -7,6 +7,8 @@ import { player } from '../../state/player'
 import { ui } from '../../state/ui'
 import { usePalette } from '../../hooks/dark'
 
+const COARSE = window.matchMedia('(pointer: coarse)').matches
+
 /*
  * The cover's light: the artwork of what is playing, as the room the window
  * sits in.
@@ -196,9 +198,10 @@ export function Ambient({ className, page = true, boost = 1 }: { className?: str
         redraw.current = () => {}
         draw(clock)
 
-        // light this slow is smooth at thirty frames a second
+        // light this slow is smooth at thirty frames a second, and on a phone
+        // at fifteen: every frame of it there is the whole window drawn again
         return add_painter(
-            30,
+            COARSE ? 15 : 30,
             (now, dt) => {
                 if (last) clock += dt
                 last = now

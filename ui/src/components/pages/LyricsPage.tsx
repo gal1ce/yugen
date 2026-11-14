@@ -183,7 +183,8 @@ function useLineAt(lines: { at: number; text: string }[] | null) {
             last.current = i
             set_at(i)
         }
-    })
+        // the line in force: a tenth of a second late at worst
+    }, 10)
 
     return at
 }

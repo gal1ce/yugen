@@ -39,6 +39,11 @@ let frame = 0
  */
 let cap = 0
 let beat = 0
+// how early a frame may come and still be the beat: a vsync at 120 Hz and a little
+const SLACK = 10
+// beats gone by, so the painters drawn on every other one (or every third)
+// share theirs: out of step, two at fifteen are the window composited thirty times
+let beats = 0
 
 export function cap_frames(fps: number) {
     cap = fps
@@ -51,9 +56,28 @@ export function cap_frames(fps: number) {
  * is a timer, and a frame is asked for only as the beat comes due. what it
  * returns is only to be read as "something is coming" - it is not to cancel by
  */
-export function next_beat(callback: (now: number) => void, since: number) {
-    const wait = cap ? since + 1000 / cap - performance.now() - 6 : 0
+export function next_beat(callback: (now: number) => void) {
+    const wait = cap ? beat + 1000 / cap - performance.now() - 6 : 0
+    // due already, or as good as: the next frame is it
     return wait > 2 ? window.setTimeout(() => next_frame(callback), wait) : next_frame(callback)
+}
+
+/*
+ * One beat for everything on it: the track's clock (lib/clock) keeps it too,
+ * so the two wake for the same frame and the window is composited once for
+ * both, not once for each, out of phase. a frame already counted as the beat
+ * (the same timestamp: one frame's callbacks share it) is the beat still
+ */
+export function on_beat(now: number) {
+    if (!cap) return true
+    if (now === beat) return true
+    // a frame within a vsync or so of it counts: the timer wakes a little
+    // early so as never to miss it, and a frame's time is when it began,
+    // which can be before the timer went off
+    if (now - beat < 1000 / cap - SLACK) return false
+    beat = now
+    beats++
+    return true
 }
 
 /*
@@ -76,14 +100,19 @@ export function hold_painters(hold: boolean) {
 }
 
 function tick(now: number) {
-    frame = 0
-    if (document.hidden || !painters.size || held) return
-
-    if (cap && now - beat < 1000 / cap - 2) {
-        frame = next_beat(tick, beat)
+    // still "something is coming" while the painters run: one that wakes
+    // another (the wave, coming back into sight) would otherwise start a
+    // second loop beside this one, and every beat would be painted twice
+    frame = -1
+    if (document.hidden || !painters.size || held) {
+        frame = 0
         return
     }
-    beat = now
+
+    if (!on_beat(now)) {
+        frame = next_beat(tick)
+        return
+    }
 
     const covered = fx.get().covered
 
@@ -96,15 +125,17 @@ function tick(now: number) {
         // 0 is every frame the display gives: on a 165 Hz screen anything less
         // reads as a stutter, so only the costliest layers ask for fewer
         // under a cap, the beat decides: a painter wanting more than it is drawn on every beat
-        const want = cap ? Math.min(painter.fps || cap, cap) : painter.fps
-        if (want && now - painter.last < 1000 / want - 2) continue
+        if (cap) {
+            const every = Math.max(1, Math.round(cap / Math.min(painter.fps || cap, cap)))
+            if (beats % every) continue
+        } else if (painter.fps && now - painter.last < 1000 / painter.fps - 2) continue
 
         const dt = painter.last ? Math.min(now - painter.last, 100) / 1000 : 1 / (painter.fps || 60)
         painter.last = now
         painter.paint(now, dt)
     }
 
-    frame = next_beat(tick, now)
+    frame = next_beat(tick)
 }
 
 const wake = () => {
