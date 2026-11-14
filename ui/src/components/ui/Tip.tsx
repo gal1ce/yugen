@@ -15,9 +15,13 @@ export function TipLayer() {
         let timer: ReturnType<typeof setTimeout> | undefined
         let host: HTMLElement | null = null
 
+        let shown = false
         const hide = () => {
+            // every scroll event of the page comes here: nothing to do is the usual answer
+            if (!host && !shown) return
             clearTimeout(timer)
             host = null
+            shown = false
             set_tip(null)
         }
 
@@ -41,6 +45,7 @@ export function TipLayer() {
                 const rect = target.getBoundingClientRect()
                 const below = rect.top < 72
 
+                shown = true
                 set_tip({ text, x: rect.left + rect.width / 2, y: below ? rect.bottom + 8 : rect.top - 8, below })
             }, 450)
         }

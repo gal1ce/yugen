@@ -45,6 +45,18 @@ export function cap_frames(fps: number) {
 }
 
 /*
+ * The next beat, slept towards rather than asked for frame by frame: each
+ * frame asked for is a main frame of the page's, style and all, and 120 of
+ * them a second to draw 30 kept a phone's core busy for nothing. so the gap
+ * is a timer, and a frame is asked for only as the beat comes due. what it
+ * returns is only to be read as "something is coming" - it is not to cancel by
+ */
+export function next_beat(callback: (now: number) => void, since: number) {
+    const wait = cap ? since + 1000 / cap - performance.now() - 6 : 0
+    return wait > 2 ? window.setTimeout(() => next_frame(callback), wait) : next_frame(callback)
+}
+
+/*
  * Held while a finger is on the glass and while what it threw is still
  * scrolling. On a phone every frame anything here draws is the whole window
  * composited again; under a finger those frames are the scroll's, so what
@@ -68,7 +80,7 @@ function tick(now: number) {
     if (document.hidden || !painters.size || held) return
 
     if (cap && now - beat < 1000 / cap - 2) {
-        frame = next_frame(tick)
+        frame = next_beat(tick, beat)
         return
     }
     beat = now
@@ -92,7 +104,7 @@ function tick(now: number) {
         painter.paint(now, dt)
     }
 
-    frame = next_frame(tick)
+    frame = next_beat(tick, now)
 }
 
 const wake = () => {

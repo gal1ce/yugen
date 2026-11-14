@@ -160,12 +160,17 @@ const usePlaying = (name: string) => useStore(player, (s) => (s.current === name
 
 // the bars beside the track that is playing. normally a css animation; where
 // the page keeps its own beat (lib/frames) they are moved from that instead,
-// the same curve the keyframes draw
+// the same curve the keyframes draw. so they are on a phone: its webview draws
+// the whole page again for any one thing that moves, frost and all, and three
+// bars bobbing at 120 a second kept its gpu at full stretch for as long as a
+// track played (traced: 15ms a frame, every frame). on the painters' beat they
+// move thirty times a second with the cover's light, and not at all while a
+// finger is on the page (App)
 export function Bars({ still, className }: { still?: boolean; className?: string }) {
     const box = useRef<HTMLSpanElement>(null)
 
     useEffect(() => {
-        if (!paced() || still) return
+        if (!(paced() || COARSE) || still) return
 
         // thirty a second is plenty for a bob this slow, and every frame it
         // moves is a frame the whole window is composited again

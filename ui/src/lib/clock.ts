@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { next_frame } from './frames'
+import { next_beat } from './fx'
 
 /*
  * Where the track is. The backend is polled once a second, far too coarse to
@@ -37,13 +37,16 @@ function paint(now?: number) {
 // go on to the next track, and this would otherwise go on at the display's rate
 const due = () => clock.running && painters.size > 0 && !document.hidden
 
+// on the painters' beat where there is one (a phone's thirty a second): the
+// bar moves a pixel every second or so, and a frame asked for at the
+// display's rate only to find it had not was a main frame of the page's each
 function loop(now: number) {
     paint(now)
-    frame = due() ? next_frame(loop) : 0
+    frame = due() ? next_beat(loop, now) : 0
 }
 
 function wake() {
-    if (!frame && due()) frame = next_frame(loop)
+    if (!frame && due()) frame = next_beat(loop, 0)
     if (!clock.running) paint()
 }
 

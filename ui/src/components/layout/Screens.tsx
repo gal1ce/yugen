@@ -96,10 +96,14 @@ function Screen({ id, active, bar, children }: { id: string; active: boolean; ba
         // stack's small one coming in. only a change is written
         let lift = -1
         let late = -1
+        let bar: HTMLElement | null = null
         const on_scroll = () => {
-            const bar = node.parentElement?.querySelector<HTMLElement>('.phone-bar')
+            if (!bar?.isConnected) bar = node.parentElement?.querySelector<HTMLElement>('.phone-bar') ?? null
             if (!bar) return
             const top = node.scrollTop
+            // far down the page both are at their end: nothing to write, and
+            // scrollTop is the only thing read
+            if (top >= 168 && lift === 1 && late === 1) return
             const next_lift = Math.round(Math.min(Math.max(top / 48, 0), 1) * 100) / 100
             const next_late = Math.round(Math.min(Math.max((top - 120) / 48, 0), 1) * 100) / 100
             if (next_lift !== lift) bar.style.setProperty('--lift', String((lift = next_lift)))

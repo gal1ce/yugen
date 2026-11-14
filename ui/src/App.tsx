@@ -547,25 +547,54 @@ export default function App() {
         cap_frames(phone ? 30 : 0)
         if (!phone) return
 
+        // the bars' frost goes down while the page moves (data-moving, see the
+        // end of index.css) and the painters hold while a finger is on it or
+        // it moves. one listener for both, and one timer that looks back at
+        // when the page last moved rather than one torn down and set again for
+        // each of the 120 scroll events a second a fling sends
+        const root = document.documentElement
         let touching = false
+        let moving = false
+        let moved = 0
+        let lifted = 0
         let rest = 0
-        const settle = (after: number) => {
-            clearTimeout(rest)
-            rest = window.setTimeout(() => !touching && hold_painters(false), after)
+
+        const look = () => {
+            rest = 0
+            const now = performance.now()
+            if (moving && now - moved >= 160) {
+                moving = false
+                delete root.dataset.moving
+            }
+            let free = touching ? Infinity : Math.max(moved + 250, lifted + 400) - now
+            if (free <= 0) {
+                hold_painters(false)
+                free = Infinity
+            }
+            const next = Math.min(moving ? moved + 160 - now : Infinity, free)
+            if (next !== Infinity) rest = window.setTimeout(look, Math.max(next, 16))
+        }
+        const arm = () => {
+            if (!rest) rest = window.setTimeout(look, 160)
         }
         const down = () => {
             touching = true
-            clearTimeout(rest)
             hold_painters(true)
         }
         const up = () => {
             touching = false
-            settle(400)
+            lifted = performance.now()
+            arm()
         }
         // a fling goes on after the finger is gone: each step of it puts the release off
         const scroll = () => {
-            hold_painters(true)
-            if (!touching) settle(250)
+            moved = performance.now()
+            if (!moving) {
+                moving = true
+                root.dataset.moving = ''
+                hold_painters(true)
+            }
+            arm()
         }
 
         window.addEventListener('touchstart', down, { passive: true, capture: true })
@@ -575,6 +604,7 @@ export default function App() {
 
         return () => {
             clearTimeout(rest)
+            delete root.dataset.moving
             hold_painters(false)
             window.removeEventListener('touchstart', down, { capture: true })
             window.removeEventListener('touchend', up, { capture: true })

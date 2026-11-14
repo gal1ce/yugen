@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ComponentType, type Ref } from 'react'
 import { BackHandler, StatusBar, StyleSheet, View } from 'react-native'
 import { initialWindowMetrics } from 'react-native-safe-area-context'
+import Display from './modules/display'
 import { WebView as Bare, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview'
 import { Boot } from './src/Boot'
 import { answer, type Call } from './src/bridge/host'
@@ -59,6 +60,12 @@ function Window() {
     const send = (script: string) => view.current?.injectJavaScript(`${script};true;`)
 
     useEffect(() => {
+        // the panel's fastest mode: left alone, some phones hold the app at
+        // 60 Hz on a 120 Hz screen (modules/display)
+        try {
+            Display?.fastest()
+        } catch {}
+
         // youtube moves faster than the bundled yt-dlp does
         void keep_current()
 
@@ -104,6 +111,9 @@ function Window() {
         // the page has its library in and drawn: the opening screen can go
         if (call.method === 'app_ready') {
             set_ready(true)
+            try {
+                Display?.fastest()
+            } catch {}
             return reply(call.id, true, null)
         }
 

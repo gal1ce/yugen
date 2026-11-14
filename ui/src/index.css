@@ -586,6 +586,14 @@
     animation: none;
 }
 
+/* and a phone's too (Track, Bars) */
+@media (pointer: coarse) {
+    .eq i {
+        animation: none;
+        transform: scaleY(0.65);
+    }
+}
+
 /* ---------- the room and what stands in it ----------
    one material for the whole window, so no page reads as pasted on another.
 
@@ -1382,6 +1390,12 @@
     body {
         -webkit-touch-callout: none;
         -webkit-tap-highlight-color: transparent;
+        /* android's webview looks for somewhere to put a caret after every
+           layout, and in a page where nothing can be selected it walks every
+           node there is before giving up: 4-5ms of each frame on a phone. so
+           here the page stays selectable and a selection is refused as it
+           starts instead (main.tsx) */
+        user-select: auto;
     }
 
     button,
@@ -1544,5 +1558,43 @@
     :root[data-glass] .search-field {
         background: color-mix(in oklab, var(--fg) 7%, transparent);
         box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.28), inset 0 -1px 0 color-mix(in oklab, var(--edge) 5%, transparent) !important;
+    }
+}
+
+/* a phone's frost, at rest only. every backdrop-filter is another render pass
+   each frame what is behind it moves, and on a phone's gpu one of them costs
+   3ms: traced on a redmi note 14 scrolling home, the five there held the page
+   to 50-55 frames a second, one alone to ~100, none to the full 120. so while
+   the page moves (App, data-moving) the bars put the frost down and thicken
+   their smoke instead; when it stops, the frost is back over a still page,
+   where it costs nothing. what stands in the page rather than over it never
+   frosts on a phone - behind it is only the room, which a frost does not change */
+@media (max-width: 639.98px) {
+    :root[data-glass] .page-bar .search-field,
+    :root[data-glass] .hero-card,
+    .search-field {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+
+    :root[data-moving] .float,
+    :root[data-moving] .bar-glass {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+
+    :root[data-glass] .glass-tabs,
+    :root[data-glass] .glass-dock,
+    :root[data-glass] .glass-head {
+        transition: background-color 180ms var(--ease-out);
+    }
+
+    :root[data-glass][data-moving] .glass-tabs,
+    :root[data-glass][data-moving] .glass-head {
+        background-color: color-mix(in oklab, var(--bg) 90%, transparent);
+    }
+
+    :root[data-glass][data-moving] .glass-dock {
+        background-color: color-mix(in oklab, color-mix(in oklab, var(--accent) 20%, var(--bg)) 92%, transparent);
     }
 }
