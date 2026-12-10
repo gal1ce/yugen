@@ -122,6 +122,16 @@ function Dropdown({ children }: { children: React.ReactNode }) {
     )
 }
 
+/*
+ * The hits' own box, under the dropdown. Inline (a phone's search tab) they
+ * are part of the page and scroll with it: a box of their own there was a
+ * scroller that never had anything to scroll, and with its overscroll held
+ * in (Scroll) a finger set down on the results moved nothing at all.
+ */
+function Hits({ inline, children }: { inline: boolean; children: React.ReactNode }) {
+    return inline ? <div className='relative'>{children}</div> : <Scroll className='max-h-[66vh]'>{children}</Scroll>
+}
+
 function Skeleton({ rows = 5 }: { rows?: number }) {
     return Array.from({ length: rows }, (_, i) => (
         <div key={i} className='flex items-center gap-3 px-2 py-1.5' aria-hidden>
@@ -189,7 +199,7 @@ export function SearchBox({ inline = false }: { inline?: boolean }) {
                 />
             </div>
 
-            <Scroll className={inline ? '' : 'max-h-[66vh]'}>
+            <Hits inline={inline}>
                 {loading && !results.length && <Skeleton />}
 
                 {!loading && !results.length && (
@@ -209,7 +219,7 @@ export function SearchBox({ inline = false }: { inline?: boolean }) {
                         </Button>
                     </div>
                 )}
-            </Scroll>
+            </Hits>
         </>
     )
 

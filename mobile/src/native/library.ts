@@ -155,8 +155,20 @@ export async function metadata(path: string): Promise<string[]> {
 let own_covers: Promise<Record<string, string>> | null = null
 const owns = () => (own_covers ??= load<Record<string, string>>('track_covers.json', {}))
 
+// whether a picture kept as a file is still there: the ones picked before
+// they were kept with the app's files were in its cache, which the system
+// empties when it wants the space - and a cover pointing at nothing drew nothing
+const still_there = (url: string) => {
+    try {
+        return new File(url).exists
+    } catch {
+        return true
+    }
+}
+
 async function own_cover(name: string): Promise<string> {
     const own = (await owns())[name]
+    if (own?.startsWith('file:') && !still_there(own)) return ''
     if (!own || !Media || !own.startsWith('data:')) return own ?? ''
 
     const url = await Media.cut(own.slice(own.indexOf(',') + 1), `own${Date.now().toString(36)}`).catch(() => '')
@@ -222,7 +234,9 @@ export async function titles() {
 export async function remove(path: string) {
     const entry = entry_of(path)
     if (!entry) return
-    // the system asks the listener before a file it did not make goes
-    await new Asset(entry.id).delete()
+    // the system asks the listener before a file it did not make goes. an
+    // asset is named by its content:// uri on android - given the media
+    // store's bare number (entry.id) it named nothing, and no song could go
+    await new Asset(entry.uri).delete()
     tracks.delete(name_of(path))
 }

@@ -18,11 +18,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 
 /*
  * The library, read the way the phone itself reads it.
@@ -46,8 +49,23 @@ class MediaModule : Module() {
   private val dir: File
     get() = File(context.cacheDir, "covers").apply { mkdirs() }
 
+  // the pictures the listener chose: kept with the app's files, not its cache.
+  // the system empties a cache when space runs short, and a cut of a file's
+  // own picture is made again - one the listener picked is not
+  private val own_dir: File
+    get() = File(context.filesDir, "covers").apply { mkdirs() }
+
   // a few covers at a time: each is a file opened and a picture decoded
   private val lanes = Semaphore(3)
+
+  // one maker per track. the page asks for the same cover from several
+  // places at once (the list, the player, the lock screen), and two makers
+  // of one key wrote into the same .part file together: the jpeg that came
+  // out of it was broken, and kept, since a cut on disk is never made again
+  private val makers = ConcurrentHashMap<String, Mutex>()
+
+  // how long a file is believed to have no picture before it is looked at again
+  private val none_for = 24L * 60 * 60 * 1000
 
   // the short side of each cut, in pixels: a row's square, a card, the player
   private val edges = linkedMapOf("sm" to 160, "md" to 384, "lg" to 768)
@@ -104,20 +122,23 @@ class MediaModule : Module() {
     return out
   }
 
-  private fun file_of(key: String, size: String) = File(dir, "$key-$size.jpg")
+  private fun file_of(key: String, size: String, under: File = dir) = File(under, "$key-$size.jpg")
 
   // the picture cut to each size, every one written before any is named, so
   // a page never asks for a size that is still being made
-  private fun write_cuts(key: String, source: Bitmap): Boolean {
+  private fun write_cuts(key: String, source: Bitmap, under: File = dir): Boolean {
     var ok = true
     for ((size, edge) in edges) {
       val scale = minOf(1f, edge.toFloat() / minOf(source.width, source.height))
       val cut = if (scale < 1f) Bitmap.createScaledBitmap(source, (source.width * scale).toInt().coerceAtLeast(1), (source.height * scale).toInt().coerceAtLeast(1), true) else source
-      val target = file_of(key, size)
-      val part = File(dir, "${target.name}.part")
+      val target = file_of(key, size, under)
+      val part = File(under, "${target.name}.${Thread.currentThread().id}.part")
       try {
-        FileOutputStream(part).use { cut.compress(Bitmap.CompressFormat.JPEG, if (size == "lg") 90 else 86, it) }
-        if (!part.renameTo(target)) ok = false
+        val written = FileOutputStream(part).use { cut.compress(Bitmap.CompressFormat.JPEG, if (size == "lg") 90 else 86, it) }
+        if (!written || !part.renameTo(target)) {
+          part.delete()
+          ok = false
+        }
       } catch (e: Exception) {
         part.delete()
         ok = false
@@ -142,11 +163,22 @@ class MediaModule : Module() {
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
   }
 
-  private fun picture_of(id: Long): ByteArray? {
+  // what a look at a file's picture came to: the bytes, a file that has none,
+  // or a file that could not be read this time (busy, being written, low on
+  // memory) - which is no reason to stop asking
+  private sealed interface Picture {
+    class Found(val bytes: ByteArray) : Picture
+    object None : Picture
+    object Failed : Picture
+  }
+
+  private fun picture_of(id: Long): Picture {
     val retriever = MediaMetadataRetriever()
+    var read = false
     try {
       retriever.setDataSource(context, uri_of(id))
-      retriever.embeddedPicture?.let { return it }
+      read = true
+      retriever.embeddedPicture?.let { return Picture.Found(it) }
     } catch (_: Exception) {
     } finally {
       try { retriever.release() } catch (_: Exception) {}
@@ -160,29 +192,50 @@ class MediaModule : Module() {
         val stream = java.io.ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.JPEG, 92, stream)
         bitmap.recycle()
-        return stream.toByteArray()
+        return Picture.Found(stream.toByteArray())
+      } catch (_: java.io.FileNotFoundException) {
+        // the system's way of saying there is no thumbnail to be had
       } catch (_: Exception) {
+        return Picture.Failed
       }
     }
-    return null
+    return if (read) Picture.None else Picture.Failed
   }
 
   // the lg cut's url, made if it is not made yet; "" for a file with no picture
-  private suspend fun cover(id: String, modified: Long): String = lanes.withPermit {
+  private suspend fun cover(id: String, modified: Long): String {
     val key = "$id-$modified"
     val lg = file_of(key, "lg")
-    if (lg.exists()) return@withPermit Uri.fromFile(lg).toString()
+    if (lg.exists()) return Uri.fromFile(lg).toString()
 
-    val none = File(dir, "$key.none")
-    if (none.exists()) return@withPermit ""
-
-    val bitmap = picture_of(id.toLongOrNull() ?: return@withPermit "")?.let { decode(it) }
-    if (bitmap == null) {
-      none.createNewFile()
-      return@withPermit ""
+    return makers.getOrPut(key) { Mutex() }.withLock {
+      // made while this one waited its turn
+      if (lg.exists()) return@withLock Uri.fromFile(lg).toString()
+      lanes.withPermit { make(id, key, lg) }
     }
+  }
 
-    try {
+  private fun make(id: String, key: String, lg: File): String {
+    // a file found to have no picture is not opened again for a day. it used
+    // to be for good, and a file that only could not be read at that moment
+    // lost its cover from then on
+    val none = File(dir, "$key.none")
+    if (none.exists() && System.currentTimeMillis() - none.lastModified() < none_for) return ""
+
+    val bytes = when (val found = picture_of(id.toLongOrNull() ?: return "")) {
+      is Picture.Found -> found.bytes
+      Picture.None -> {
+        none.createNewFile()
+        none.setLastModified(System.currentTimeMillis())
+        return ""
+      }
+      Picture.Failed -> return ""
+    }
+    // a picture that will not decode may be memory running short: not kept as none
+    val bitmap = decode(bytes) ?: return ""
+    none.delete()
+
+    return try {
       if (write_cuts(key, bitmap)) Uri.fromFile(lg).toString() else ""
     } finally {
       bitmap.recycle()
@@ -202,7 +255,17 @@ class MediaModule : Module() {
       withContext(Dispatchers.IO) {
         coroutineScope {
           items.map { item ->
-            async { cover(item.getOrNull(0) ?: "", item.getOrNull(1)?.toLongOrNull() ?: 0L) }
+            // one picture that will not come (a decode out of memory is an Error,
+            // not an Exception) is that one cover missing, not the whole batch
+            async {
+              try {
+                cover(item.getOrNull(0) ?: "", item.getOrNull(1)?.toLongOrNull() ?: 0L)
+              } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+              } catch (_: Throwable) {
+                ""
+              }
+            }
           }.awaitAll()
         }
       }
@@ -215,7 +278,8 @@ class MediaModule : Module() {
         val bytes = Base64.decode(base64, Base64.DEFAULT)
         val bitmap = decode(bytes) ?: return@withContext ""
         try {
-          if (write_cuts(key, bitmap)) Uri.fromFile(file_of(key, "lg")).toString() else ""
+          val under = own_dir
+          if (write_cuts(key, bitmap, under)) Uri.fromFile(file_of(key, "lg", under)).toString() else ""
         } finally {
           bitmap.recycle()
         }

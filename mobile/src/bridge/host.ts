@@ -24,8 +24,16 @@ export const HANDLERS: Record<string, Handler> = {
     // a phone's own: the whole library's tags, and covers by the batch
     get_library: () => library.all_metadata(),
     get_covers: (paths: string[]) => library.covers(paths),
-    update_track_cover: (path: string, base64: string) => library.set_cover(path, base64),
-    set_track_title: (path: string, title: string) => library.set_title(path, title),
+    update_track_cover: async (path: string, base64: string) => {
+        const done = await library.set_cover(path, base64)
+        player.forget(path)
+        return done
+    },
+    set_track_title: async (path: string, title: string) => {
+        const done = await library.set_title(path, title)
+        player.forget(path)
+        return done
+    },
     get_track_titles: () => library.titles(),
     delete_song: (path: string) => library.remove(path),
 

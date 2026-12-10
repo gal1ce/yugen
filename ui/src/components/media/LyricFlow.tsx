@@ -49,6 +49,17 @@ const GAP = 0.45
 type Spring = { y: number; v: number; to: number; at: number; from: number }
 
 /*
+ * How far the column has been taken from the song is not put on the lines:
+ * they all sit in one sheet, and only the sheet moves. A finger on the
+ * column used to write every line's place on every frame of the drag -
+ * eighty layers moved one by one on a phone, which is what made the lyrics
+ * stutter under a finger. Now a drag, a flick and the way back to the song
+ * are one transform, on its own spring; the lines' springs are only for the
+ * ripple as the song moves on a line.
+ */
+type Pan = { y: number; v: number; to: number; drawn: number }
+
+/*
  * The column's motion, kept apart from react: the springs, where each line
  * belongs, and the frames that move them. The component hands it the box, the
  * lines' nodes and which line is sung, and it does the rest.
@@ -56,6 +67,8 @@ type Spring = { y: number; v: number; to: number; at: number; from: number }
 function make_flow() {
     const flow = {
         box: null as HTMLDivElement | null,
+        sheet: null as HTMLDivElement | null,
+        pan: { y: 0, v: 0, to: 0, drawn: NaN } as Pan,
         nodes: [] as (HTMLButtonElement | null)[],
         springs: [] as Spring[],
         tops: [] as number[],
@@ -96,18 +109,28 @@ function make_flow() {
             // the ones being read are readable (and no blur is redrawn per frame)
             flow.box?.toggleAttribute('data-reading', flow.held || flow.offset !== 0)
 
+            // read away from the song, the sheet holds the lines being read
+            // still while the song moves on under them: the lines go straight to
+            // their new places as the sheet makes up the difference, in the same frame
+            const away = flow.held || !!flow.glide || flow.offset !== 0
+
             flow.springs = Array.from({ length: flow.count }, (_, i) => {
                 const held = flow.springs[i] ?? { y: 0, v: 0, to: 0, at: 0, from: 0 }
-                const to = height * ANCHOR + (flow.tops[i] ?? 0) - anchor_top - flow.offset
+                const to = height * ANCHOR + (flow.tops[i] ?? 0) - anchor_top
                 const wait = stagger && i > at ? Math.min((i - Math.max(at, 0)) * STAGGER, MAX_STAGGER) : 0
 
                 if (entering) return { y: to + 90, v: 0, to, at: now + Math.min(i * 0.035, 0.6), from: to + 90 }
                 if (held.to === to) return held
-                // under a finger, or carried by one: straight there
-                if (flow.held || flow.glide) return { y: to, v: 0, to, at: now, from: to }
+                if (away) return { y: to, v: 0, to, at: now, from: to }
 
                 return { ...held, to, at: now + wait, from: held.y }
             })
+
+            const pan = flow.pan
+            pan.to = -flow.offset
+            if (entering) Object.assign(pan, { y: 0, v: 0, to: 0 })
+            // under a finger, or carried by one: the sheet is straight there
+            else if (flow.held || flow.glide) Object.assign(pan, { y: pan.to, v: 0 })
 
             if (!flow.frame) flow.frame = next_frame(flow.tick)
         },
@@ -176,6 +199,25 @@ function make_flow() {
                 flow.place(false)
             }
 
+            // the sheet: on the finger, or springing back to the song
+            const pan = flow.pan
+            if (pan.y !== pan.to || pan.v) {
+                let left = dt
+                while (left > 0) {
+                    const h = Math.min(left, 1 / 240)
+                    left -= h
+                    pan.v += (OMEGA * OMEGA * (pan.to - pan.y) - 2 * ZETA * OMEGA * pan.v) * h
+                    pan.y += pan.v * h
+                }
+                if (Math.abs(pan.to - pan.y) < 0.3 && Math.abs(pan.v) < 4) Object.assign(pan, { y: pan.to, v: 0 })
+                else moving = true
+            }
+            const drawn = Math.round(pan.y * 100) / 100
+            if (drawn !== pan.drawn && flow.sheet) {
+                pan.drawn = drawn
+                flow.sheet.style.translate = `0 ${drawn}px`
+            }
+
             flow.springs.forEach((s, i) => {
                 // waiting its turn: held where it was
                 if (now < s.at) {
@@ -198,8 +240,11 @@ function make_flow() {
 
                 // the translate property, not transform: css applies it outside the
                 // scale a line is drawn at, so a smaller line is not also moved up
+                // only a line that moved is written: each write is its layer
+                // composited again
                 const node = flow.nodes[i]
-                if (node) node.style.translate = `0 ${s.y.toFixed(2)}px`
+                const y = `0 ${s.y.toFixed(2)}px`
+                if (node && node.style.translate !== y) node.style.translate = y
             })
 
             if (moving || flow.glide || (flow.offset && !flow.held)) flow.frame = next_frame(flow.tick)
@@ -365,36 +410,44 @@ export function LyricFlow({ lines, className, size, soft }: { lines: Line[]; cla
             className={cn('relative touch-pan-x overflow-hidden', className)}
             onWheel={(e) => engine.current!.wheel(e.deltaY * (e.deltaMode === 1 ? 40 : 1))}
         >
-            {lines.map((line, i) => {
-                const d = active < 0 ? i + 1 : Math.abs(i - active)
+            <div
+                ref={(node) => {
+                    engine.current!.sheet = node
+                    engine.current!.pan.drawn = NaN
+                }}
+                className='absolute inset-0 will-change-[translate]'
+            >
+                {lines.map((line, i) => {
+                    const d = active < 0 ? i + 1 : Math.abs(i - active)
 
-                return (
-                    <button
-                        key={`${line.at}-${i}`}
-                        ref={(node) => {
-                            engine.current!.nodes[i] = node
-                        }}
-                        type='button'
-                        data-at={i === active ? 'now' : i < active ? 'gone' : d <= 2 ? 'near' : 'far'}
-                        // out of focus by how far away, up to a limit past which
-                        // every line is equally far
-                        data-focus={d > 0 ? 'soft' : undefined}
-                        style={{ '--d': Math.min(d, 5) } as React.CSSProperties}
-                        onClick={() => {
-                            // the end of a drag, not a tap
-                            if (performance.now() - engine.current!.dragged < 350) return
-                            engine.current!.offset = 0
-                            engine.current!.glide = 0
-                            engine.current!.until = 0
-                            engine.current!.place(true)
-                            void seek_to(line.at)
-                        }}
-                        className={cn('flow-line block w-full text-left font-serif font-medium', size)}
-                    >
-                        <span className='lyric-words'>{line.text || '· · ·'}</span>
-                    </button>
-                )
-            })}
+                    return (
+                        <button
+                            key={`${line.at}-${i}`}
+                            ref={(node) => {
+                                engine.current!.nodes[i] = node
+                            }}
+                            type='button'
+                            data-at={i === active ? 'now' : i < active ? 'gone' : d <= 2 ? 'near' : 'far'}
+                            // out of focus by how far away, up to a limit past which
+                            // every line is equally far
+                            data-focus={d > 0 ? 'soft' : undefined}
+                            style={{ '--d': Math.min(d, 5) } as React.CSSProperties}
+                            onClick={() => {
+                                // the end of a drag, not a tap
+                                if (performance.now() - engine.current!.dragged < 350) return
+                                engine.current!.offset = 0
+                                engine.current!.glide = 0
+                                engine.current!.until = 0
+                                engine.current!.place(true)
+                                void seek_to(line.at)
+                            }}
+                            className={cn('flow-line block w-full text-left font-serif font-medium', size)}
+                        >
+                            <span className='lyric-words'>{line.text || '· · ·'}</span>
+                        </button>
+                    )
+                })}
+            </div>
         </div>
     )
 }

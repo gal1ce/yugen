@@ -577,6 +577,22 @@
     opacity: 1;
 }
 
+/* a phone: a finger on the column changed every line's size and focus at
+   once, and the blur eased in and out over 650ms - every line rastered again
+   on every frame of it, under the finger and again as it let go. there the
+   blur changes in one step, and reading leaves the lines their size */
+@media (pointer: coarse) {
+    .flow-line {
+        transition:
+            opacity 650ms var(--ease-out),
+            scale 650ms var(--ease-out);
+    }
+
+    [data-reading] .flow-line:not([data-at='now']) {
+        scale: 0.965;
+    }
+}
+
 @media (hover: hover) {
     .flow-line:hover {
         opacity: 0.85;

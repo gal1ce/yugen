@@ -184,10 +184,13 @@ async function fetch_covers(names: string[], dir: string, run: number) {
     for (let i = 0; i < names.length; i += step) {
         const batch = names.slice(i, i + step)
         const art = many
-            ? await many(batch.map((name) => dir + name)).catch(() => batch.map(() => ''))
+            ? await many(batch.map((name) => dir + name)).catch(() => null)
             : await Promise.all(batch.map((name) => bridge().get_cover(dir + name).catch(() => '')))
 
         if (run !== scan_run) return
+        // a batch that did not come back leaves the covers it had: blanking
+        // them took every cover in it off the screen until the next scan
+        if (!art) continue
 
         library.set(({ covers }) => {
             const next = { ...covers }

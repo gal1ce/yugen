@@ -92,7 +92,7 @@ async function the_voice() {
             paths[status.currentIndex] === up &&
             status.currentIndex >= paths.length - 1 &&
             status.duration > 0 &&
-            status.currentTime >= status.duration - 0.5
+            status.currentTime >= status.duration - 1
         if (ended) return void (finished = true)
 
         if (!status.isLoaded || status.isBuffering || finished || Date.now() < quiet_until || status.playing === wanted_playing) {
@@ -129,6 +129,7 @@ function moved() {
     wanted_playing = true
     void show(path)
     on_track(path)
+    void carry_on()
 }
 
 /*
@@ -157,17 +158,46 @@ async function artwork_of(path: string) {
     }
 }
 
+/*
+ * What the lock screen says about a track, worked out ahead for the ones
+ * coming up (apply_up_next): when the playlist moves on by itself, the
+ * notification is told in the same moment, not after a read of the tags and
+ * a cut of the cover - it used to show the track before for a while.
+ */
+type About = { title: string; artist: string; albumTitle: string; artworkUrl?: string }
+const abouts = new Map<string, Promise<About>>()
+
+function about_of(path: string): Promise<About> {
+    let about = abouts.get(path)
+    if (!about) {
+        about = (async () => {
+            const [title, artist, album] = await metadata(path)
+            const artworkUrl = await artwork_of(path).catch(() => undefined)
+            return { title: title || path.replace(/^.*\//, ''), artist, albumTitle: album, ...(artworkUrl ? { artworkUrl } : {}) }
+        })()
+        abouts.set(path, about)
+        // a short memory: the tracks around the one playing
+        if (abouts.size > 48) abouts.delete(abouts.keys().next().value!)
+    }
+    return about
+}
+
+// a track's cover or title changed in the app: worked out again when next asked
+export function forget(path: string) {
+    abouts.delete(path)
+    if (path === up) void show(path)
+}
+
 // what the lock screen says about the track that is up
 async function show(path: string | undefined) {
     if (!path || !voice) return
 
-    const [title, artist, album] = await metadata(path)
-    const about = { title: title || path.replace(/^.*\//, ''), artist, albumTitle: album }
-    if (up !== path) return
+    const about = await about_of(path)
+    if (up !== path || !voice) return
+    // the session is built again from this (settle_lock_screen): it has to be
+    // the track that is up, not the one the page last started
+    about_now = about
     voice.updateLockScreenMetadata(about)
-
-    const artworkUrl = await artwork_of(path)
-    if (artworkUrl && up === path) voice.updateLockScreenMetadata({ ...about, artworkUrl })
 }
 
 const source_of = (path: string) => {
@@ -199,6 +229,8 @@ export async function play(path: string, title: string, artist: string, album: s
     if (!source) return
 
     clearTimeout(pending_next)
+    order = []
+    ring = false
     list.clear()
     paths = [path]
     list.add(source)
@@ -207,6 +239,7 @@ export async function play(path: string, title: string, artist: string, album: s
 
     about_now = { title: title || path.replace(/^.*\//, ''), artist, albumTitle: album }
     list.setActiveForLockScreen(true, about_now, LOCK_SCREEN)
+    unsettled = true
     void show(path)
 }
 
@@ -218,13 +251,24 @@ export async function play(path: string, title: string, artist: string, album: s
  * past the first item crashed the app. Made active again, it reads the
  * playlist as it is now.
  */
-let about_now: { title: string; artist: string; albumTitle: string } = { title: '', artist: '', albumTitle: '' }
+let about_now: About = { title: '', artist: '', albumTitle: '' }
 let resettle = 0
+/*
+ * Only a playlist just started over needs it: once the controller has the
+ * list, the edits after reach it as they are made. It was done after every
+ * edit - after every track, since each one moves the list on - and every
+ * time it rebuilt the session from the track the page had last started:
+ * the notification went back to the track before, its time and all, until
+ * the cover of the right one came in.
+ */
+let unsettled = false
 
 function settle_lock_screen() {
+    if (!unsettled) return
     clearTimeout(resettle)
     resettle = setTimeout(() => {
         if (!voice || !paths.length) return
+        unsettled = false
         voice.setActiveForLockScreen(true, about_now, LOCK_SCREEN)
         void show(up)
     }, 400) as unknown as number
@@ -264,6 +308,9 @@ async function apply_up_next() {
     // that is behind (asleep while this went on) waits for it to catch up
     if (at < 0 || !current || current !== around) return
 
+    remember_order(around, next)
+    for (const path of next.slice(0, 2)) void about_of(path)
+
     const after = next.filter((p) => p !== current && source_of(p))
     const tail = paths.slice(at + 1)
 
@@ -276,6 +323,45 @@ async function apply_up_next() {
     for (const path of after.slice(same)) list.add(source_of(path)!)
     paths = [...paths.slice(0, at + 1 + same), ...after.slice(same)]
     settle_lock_screen()
+}
+
+/*
+ * The page's order, kept here so the playlist can go on without the page.
+ * With the screen off the page sleeps, and the playlist ran to the end of
+ * what it had last been handed and stopped there: the queue never came back
+ * round to its start. A queue short enough to be sent whole (`next` comes
+ * back round to the track it was worked out from) is a ring, and the
+ * playlist walks it for as long as it plays; a longer one is walked as far
+ * as it was sent, and the page, awake again, sends the rest.
+ */
+let order: string[] = []
+let ring = false
+
+function remember_order(around: string, next: string[]) {
+    ring = next.length > 0 && next[next.length - 1] === around
+    order = [around, ...(ring ? next.slice(0, -1) : next)]
+}
+
+// the track after `path` in the page's order, as far as it is known
+function after_in_order(path: string) {
+    const i = order.indexOf(path)
+    if (i < 0) return undefined
+    if (i + 1 < order.length) return order[i + 1]
+    return ring ? order[0] : undefined
+}
+
+// keeps a couple of tracks after the one playing, from the order the page left
+async function carry_on() {
+    if (!voice || asked_next) return
+    while (paths.length - 1 - snap.index < 2) {
+        const next = after_in_order(paths[paths.length - 1])
+        const source = next && source_of(next)
+        if (!next || !source) return
+        voice.add(source)
+        paths.push(next)
+        snap = { ...snap, count: paths.length }
+        void about_of(next)
+    }
 }
 
 export async function resume() {
