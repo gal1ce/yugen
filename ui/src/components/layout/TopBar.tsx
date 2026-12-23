@@ -88,11 +88,18 @@ function Skeleton({ rows = 5 }: { rows?: number }) {
     ))
 }
 
+// the hits' own box, under the dropdown; inline they scroll with what holds them
+function Hits({ inline, children }: { inline: boolean; children: React.ReactNode }) {
+    return inline ? <div className='relative'>{children}</div> : <Scroll className='max-h-[66vh]'>{children}</Scroll>
+}
+
 /*
  * The search. It shells out to yt-dlp, so it goes out on enter rather than on
  * every key, and both sources go out on the same enter - see state/search.
+ * Inline (the table's drawer) the results are under the field rather than in
+ * a dropdown over the page, and whatever is passed in stands between the two.
  */
-function SearchBox() {
+export function SearchBox({ inline = false, children }: { inline?: boolean; children?: React.ReactNode }) {
     const query = useStore(ui, (s) => s.query)
     const open = useStore(ui, (s) => s.search_open)
     const source = useStore(ui, (s) => s.source)
@@ -106,13 +113,67 @@ function SearchBox() {
     const loading = busy.includes(source)
     const input = useRef<HTMLInputElement>(null)
     const close = useCallback(() => ui.set({ search_open: false }), [])
+    // the last thing asked for: with the library's own matches above, what is
+    // typed is already being looked for, and only this says it went out
+    const [asked, set_asked] = useState('')
+    const unasked = children !== undefined && query.trim() !== '' && query !== asked
 
-    useDismiss(open, close, { scroll: false })
+    useDismiss(open && !inline, close, { scroll: false })
 
     // the shortcut opens the box and puts the caret in it
     useEffect(() => {
-        if (open) input.current?.focus()
-    }, [open])
+        if (open || inline) input.current?.focus()
+    }, [open, inline])
+
+    const listing = (
+        <>
+            {/* the two sources as tabs over one list, the way master had
+                it; each tab says whether its answer is in, and how big */}
+            <div className={cn('flex items-center px-1', inline ? 'justify-center pt-1 pb-3' : 'justify-between pb-2')}>
+                <Segmented
+                    value={source}
+                    on_change={switch_source}
+                    options={SOURCES.map((option) => ({
+                        id: option.id,
+                        label: (
+                            <>
+                                {option.label}
+                                {busy.includes(option.id) ? (
+                                    <Spin>
+                                        <LoaderCircle size={12} className='text-muted' />
+                                    </Spin>
+                                ) : (
+                                    found[option.id].length > 0 && <span className='font-mono text-[0.6875rem] text-muted'>{found[option.id].length}</span>
+                                )}
+                            </>
+                        ),
+                    }))}
+                />
+            </div>
+
+            <Hits inline={inline}>
+                {loading && !results.length && <Skeleton />}
+
+                {!loading && !results.length && (
+                    <p className='px-3 py-6 text-center text-[0.8125rem] text-muted'>
+                        {unasked ? 'Press Enter to look on YouTube and SoundCloud' : query.trim() ? 'Nothing found. Press enter to search again' : mode === 'parallel' ? 'Type a title and press enter. YouTube and SoundCloud are asked at once' : 'Type a title and press enter'}
+                    </p>
+                )}
+
+                {results.slice(0, shown).map((result) => (
+                    <ResultRow key={result.ref} result={result} source={source} />
+                ))}
+
+                {results.length > shown && (
+                    <div className='flex justify-center pt-2 pb-1'>
+                        <Button variant='ghost' size='sm' onClick={() => ui.set({ shown: shown + PAGE })}>
+                            Show {Math.min(PAGE, results.length - shown)} more
+                        </Button>
+                    </div>
+                )}
+            </Hits>
+        </>
+    )
 
     return (
         <div className='relative w-full' onClick={(e) => e.stopPropagation()}>
@@ -132,7 +193,10 @@ function SearchBox() {
                     onChange={(e) => ui.set({ query: e.currentTarget.value })}
                     onFocus={() => ui.set({ search_open: true })}
                     onKeyDown={(e) => {
-                        if (e.key === 'Enter') void search()
+                        if (e.key === 'Enter') {
+                            set_asked(query)
+                            void search()
+                        }
                         if (e.key === 'Escape') {
                             ui.set({ search_open: false })
                             e.currentTarget.blur()
@@ -149,55 +213,7 @@ function SearchBox() {
                 )}
             </label>
 
-            {open && (
-                <Dropdown>
-                    {/* the two sources as tabs over one list, the way master had
-                        it; each tab says whether its answer is in, and how big */}
-                    <div className='flex items-center justify-between px-1 pb-2'>
-                        <Segmented
-                            value={source}
-                            on_change={switch_source}
-                            options={SOURCES.map((option) => ({
-                                id: option.id,
-                                label: (
-                                    <>
-                                        {option.label}
-                                        {busy.includes(option.id) ? (
-                                            <Spin>
-                                                <LoaderCircle size={12} className='text-muted' />
-                                            </Spin>
-                                        ) : (
-                                            found[option.id].length > 0 && <span className='font-mono text-[0.6875rem] text-muted'>{found[option.id].length}</span>
-                                        )}
-                                    </>
-                                ),
-                            }))}
-                        />
-                    </div>
-
-                    <Scroll className='max-h-[66vh]'>
-                        {loading && !results.length && <Skeleton />}
-
-                        {!loading && !results.length && (
-                            <p className='px-3 py-6 text-center text-[0.8125rem] text-muted'>
-                                {query.trim() ? 'Nothing found. Press enter to search again' : mode === 'parallel' ? 'Type a title and press enter. YouTube and SoundCloud are asked at once' : 'Type a title and press enter'}
-                            </p>
-                        )}
-
-                        {results.slice(0, shown).map((result) => (
-                            <ResultRow key={result.ref} result={result} source={source} />
-                        ))}
-
-                        {results.length > shown && (
-                            <div className='flex justify-center pt-2 pb-1'>
-                                <Button variant='ghost' size='sm' onClick={() => ui.set({ shown: shown + PAGE })}>
-                                    Show {Math.min(PAGE, results.length - shown)} more
-                                </Button>
-                            </div>
-                        )}
-                    </Scroll>
-                </Dropdown>
-            )}
+            {inline ? <div className='mt-4'>{children}{listing}</div> : open && <Dropdown>{listing}</Dropdown>}
         </div>
     )
 }

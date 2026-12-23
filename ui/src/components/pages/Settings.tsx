@@ -6,7 +6,7 @@ import { spring } from '../../lib/motion'
 import { cn } from '../../lib/cn'
 import { MOTIONS, fx, set_motion } from '../../lib/fx'
 import { KEYBINDS, MODIFIER_CODES, combo_of, default_keybinds, key_label, type Bind } from '../../lib/keys'
-import { BACKDROPS, CARD_STYLES, CARD_TONES, CORNERS, DENSITIES, FEELS, LIGHT_RANGE, LYRICS_SIZES, PACES, PALETTES, PLACES, RADII, REGIONS, SCALES, SCROLLINGS, SEARCH_MODES, SWATCHES, palette_of, save_pref, type Corners as CornerChoice, type Palette, type Theme } from '../../lib/prefs'
+import { BACKDROPS, CARD_STYLES, CARD_TONES, CORNERS, DENSITIES, FEELS, LIGHT_RANGE, LYRICS_SIZES, PACES, PALETTES, PLACES, RADII, REGIONS, SCALES, SCROLLINGS, SEARCH_MODES, SWATCHES, WINDOW_LOOKS, palette_of, save_pref, type Corners as CornerChoice, type Palette, type Theme } from '../../lib/prefs'
 import { useStore } from '../../lib/store'
 import { change_keybinds } from '../../state/keys'
 import { fetch_songs, library } from '../../state/library'
@@ -358,6 +358,7 @@ export function SettingsPage() {
     const pace = useStore(ui, (s) => s.pace)
     const cover_accent = useStore(ui, (s) => s.cover_accent)
     const scale = useStore(ui, (s) => s.scale)
+    const window_look = useStore(ui, (s) => s.window_look)
     const density = useStore(ui, (s) => s.density)
     const card_style = useStore(ui, (s) => s.card_style)
     const card_tone = useStore(ui, (s) => s.card_tone)
@@ -394,6 +395,9 @@ export function SettingsPage() {
 
             <div className='min-w-0'>
                 <Group id='appearance' title='Appearance'>
+                    <Row title='Layout' hint={WINDOW_LOOKS.find((o) => o.id === window_look)?.hint}>
+                        <Segmented value={window_look} options={WINDOW_LOOKS.map(({ id, label }) => ({ id, label }))} on_change={(next) => set_pref('window_look', next)} />
+                    </Row>
                     <Block title='Theme'>
                         <ThemePicker />
                     </Block>

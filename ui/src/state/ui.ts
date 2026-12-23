@@ -14,6 +14,7 @@ import {
     LYRICS_SIZES,
     SCALES,
     SWATCHES,
+    WINDOW_LOOKS,
     LAYOUTS,
     LIBRARY_VIEWS,
     SHELVES,
@@ -53,6 +54,7 @@ import {
     type Swatch,
     type Theme,
     type View,
+    type WindowLook,
 } from '../lib/prefs'
 import type { SearchResult, Source } from '../lib/search'
 import type { ViewCover } from './library'
@@ -84,6 +86,8 @@ export type UiState = {
     page: Page
 
     theme: Theme
+    // the classic window, or the table of records
+    window_look: WindowLook
     // the cover of what is playing gives the app its accent; without one, or
     // with this off, the swatch picked in settings does
     cover_accent: boolean
@@ -189,6 +193,7 @@ export const ui = create_store<UiState>({
     page: null,
 
     theme: stored_theme(),
+    window_look: stored_pref('window_look', WINDOW_LOOKS.map((o) => o.id), 'classic'),
     cover_accent: stored_flag('cover_accent', true),
     aura_on: stored_flag('aura_on', false),
     aura: stored_number('aura', 60, LIGHT_RANGE),

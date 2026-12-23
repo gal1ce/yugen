@@ -181,7 +181,7 @@ function Drift() {
 
 // a hand-built queue repeats until it is stopped; anything else is the listing
 // or the section the track came from
-function Queue() {
+export function Queue() {
     const current = useStore(player, (s) => s.current)
     const crossing = useStore(player, (s) => s.crossing)
     const back = useStore(player, (s) => s.drift_return)

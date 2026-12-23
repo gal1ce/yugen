@@ -151,6 +151,15 @@ export const CARD_TONES: { id: CardTone; label: string }[] = [
     { id: 'theme', label: 'From the theme' },
 ]
 
+// the window itself: panels with the player along the foot, or the library as
+// records on a table (components/table)
+export type WindowLook = 'classic' | 'table'
+
+export const WINDOW_LOOKS: { id: WindowLook; label: string; hint: string }[] = [
+    { id: 'classic', label: 'Classic', hint: 'A sidebar, the page and the player' },
+    { id: 'table', label: 'Table', hint: 'Your records on a table, the one playing in the middle' },
+]
+
 export type Density = 'comfortable' | 'compact'
 
 export const DENSITIES: { id: Density; label: string }[] = [
