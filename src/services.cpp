@@ -21,6 +21,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <sys/types.h>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -41,9 +42,12 @@
 #include <taglib/tag.h>
 #include <taglib/taglib.h>
 #include <taglib/tfile.h>
+#include <taglib/tpropertymap.h>
 
 // project
+#include "id3v2frame.h"
 #include "miniaudio.h"
+#include "tstringlist.h"
 #include "services.h"
 
 namespace fs = std::filesystem;
@@ -924,6 +928,18 @@ namespace yugen
           return len;
      }
 
+     // Whether delete_song() marked the file. One that cannot be read is not
+     // deleted. The audio properties are not needed, so they are not read.
+     static bool is_deleted(const std::string& file_path)
+     {
+          TagLib::FileRef f(file_path.c_str(), false);
+          if(f.isNull()) return false;
+
+          const TagLib::PropertyMap tags = f.file()->properties();
+
+          return tags.contains("deleted") && tags["deleted"].toString() == "true";
+     }
+
      // Every mp3 directly inside the folder, file names only - the ui already
      // knows the folder it asked about. Not recursive.
      std::vector<std::string> SoundManager::fetch_songs(const std::string& file_path)
@@ -934,7 +950,12 @@ namespace yugen
 
           for(const auto& entry : fs::directory_iterator(file_path))
           {
-               if(entry.path().extension() == ".mp3") out_vec.push_back(entry.path().filename().string());
+               if(entry.path().extension() != ".mp3") continue;
+
+               // Pass deleted songs, we shouldn't show them to user.
+               if(is_deleted(entry.path().string())) continue;
+
+               out_vec.push_back(entry.path().filename().string());
           }
 
           return out_vec;
@@ -1017,8 +1038,18 @@ namespace yugen
      void SoundManager::delete_song(const std::string& file_path)
      {
           if(!fs::exists(file_path)) return;
-
-          fs::remove(file_path);
+            
+          // do not delete the song from disk. the user may listen to it on another app or might need it in future.
+          // therefore, only change the song visibility. so the user won't see it again on yugen.  
+          // fs::remove(file_path);
+          TagLib::FileRef f(file_path.c_str());
+          if(f.isNull()) return;
+          // through the file: its tag() only keeps the standard fields
+          TagLib::PropertyMap tags = f.file()->properties();
+          if(tags.contains("deleted") && tags["deleted"].toString() == "true") return;
+          tags["deleted"] = TagLib::StringList("true");
+          f.file()->setProperties(tags);
+          f.save();
      }
 
      // The slider writes here and the poll behind it reads load_volume(), so the
