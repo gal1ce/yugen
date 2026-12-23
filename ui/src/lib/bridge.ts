@@ -188,7 +188,40 @@ declare global {
 }
 
 // saucer injects the bridge on the window at runtime
-export const bridge = () => window.saucer.exposed
+//
+// `exposed` is a proxy that has a function for any name it is asked for, and one
+// main.cpp never exposed only rejects once it is called. so what is a phone's
+// alone is said here to be missing off a phone: asking `if (bridge().get_covers)`
+// is otherwise always yes, and a desktop loses its covers and its clock to it
+const PHONE_ONLY = new Set<PropertyKey>([
+    'leave',
+    'lastfm',
+    'set_up_next',
+    'get_status',
+    'get_library',
+    'get_covers',
+    'import_playlist',
+    'import_status',
+    'import_stop',
+    'import_clear',
+    'app_ready',
+] satisfies (keyof Bridge)[])
+
+const on_phone = () => 'ReactNativeWebView' in window
+
+let desktop: { of: Bridge; as: Bridge } | null = null
+
+export const bridge = (): Bridge => {
+    const { exposed } = window.saucer
+    if (on_phone()) return exposed
+
+    if (desktop?.of !== exposed) {
+        // over an empty object, as saucer's own is: nothing is read off it but through here
+        desktop = { of: exposed, as: new Proxy({} as Bridge, { get: (_, name) => (PHONE_ONLY.has(name) ? undefined : Reflect.get(exposed, name)) }) }
+    }
+
+    return desktop.as
+}
 
 // the mpris calls are fire and forget: a missing binding is a backend from
 // before the interface existed, and a machine with no session bus is still a
