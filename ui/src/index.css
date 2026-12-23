@@ -1674,3 +1674,121 @@
         background: color-mix(in oklab, var(--float-fill) 97%, transparent);
     }
 }
+
+/* ---------- the table ----------
+   the other look of the window (components/table/Table): records on a wooden
+   table. it takes its colours from the palette, and its light from the cover
+   that is playing. nothing here runs on its own - every movement ends */
+.table-room {
+    background:
+        radial-gradient(ellipse 60% 70% at 46% 40%, color-mix(in oklab, var(--art-tint, var(--wall)) 55%, var(--wall)) 0%, color-mix(in oklab, var(--wall) 60%, var(--bg)) 58%, var(--bg) 100%);
+}
+
+:root[data-theme='paper'] .table-grain {
+    opacity: 0.35;
+}
+
+.table-fall {
+    background: linear-gradient(transparent, color-mix(in oklab, var(--bg) 94%, transparent) 58%);
+}
+
+.table-sleeve {
+    transition:
+        transform 800ms cubic-bezier(0.2, 0.8, 0.2, 1),
+        opacity 400ms;
+    animation: table-deal 520ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+.table-card {
+    border-radius: 2px;
+    box-shadow:
+        2px 4px 6px rgb(0 0 0 / 0.5),
+        16px 28px 54px rgb(0 0 0 / 0.5);
+    transition: filter 160ms;
+}
+
+.table-sleeve:hover .table-card {
+    filter: brightness(1.12);
+}
+
+/* the ones lying about are further from the lamp */
+.table-shade {
+    box-shadow:
+        inset 0 0 0 2px rgb(255 255 255 / 0.09),
+        inset 0 0 80px rgb(0 0 0 / 0.45);
+}
+
+/* pressed vinyl: the grooves, and the lamp caught in them on both sides */
+.table-disc {
+    background:
+        conic-gradient(from 20deg, transparent 0 8%, rgb(255 255 255 / 0.17) 13%, transparent 19% 57%, rgb(255 255 255 / 0.12) 63%, transparent 70%),
+        repeating-radial-gradient(circle, #0d0c0d 0 2px, #191718 2px 3px);
+    box-shadow: 14px 22px 44px rgb(0 0 0 / 0.6);
+    /* out of the sleeve once the sleeve is there */
+    animation: table-out 620ms 420ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+.table-word {
+    display: block;
+    height: 2.5rem;
+    white-space: nowrap;
+    font-size: 1.0625rem;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    word-spacing: 0.08em;
+}
+
+.table-word:not(:disabled):hover {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 5px;
+}
+
+.table-word:disabled {
+    opacity: 0.4;
+}
+
+.table-side {
+    box-shadow: inset 0 0 0 1px var(--line-strong), 0 24px 60px -16px rgb(0 0 0 / 0.6);
+    animation: table-side 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* a drawer is narrow, and the title is what is read in it */
+aside.table-side .row-skip > p + p {
+    width: 24%;
+}
+
+@keyframes table-deal {
+    from {
+        opacity: 0;
+        translate: 0 4rem;
+    }
+}
+
+@keyframes table-out {
+    from {
+        opacity: 0;
+        translate: -38% 0;
+    }
+}
+
+@keyframes table-side {
+    from {
+        opacity: 0;
+        translate: 1.5rem 0;
+    }
+}
+
+:root[data-motion='off'] :is(.table-sleeve, .table-disc, .table-side) {
+    transition: none;
+    animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .table-sleeve,
+    .table-disc,
+    .table-side {
+        transition: none;
+        animation: none;
+    }
+}

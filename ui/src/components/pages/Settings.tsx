@@ -6,7 +6,7 @@ import { spring } from '../../lib/motion'
 import { cn } from '../../lib/cn'
 import { MOTIONS, fx, set_motion } from '../../lib/fx'
 import { KEYBINDS, MODIFIER_CODES, combo_of, default_keybinds, key_label, type Bind } from '../../lib/keys'
-import { BACKDROPS, CARD_STYLES, CARD_TONES, CORNERS, DENSITIES, FEELS, LIGHT_RANGE, LYRICS_SIZES, PACES, PALETTES, PLACES, RADII, REGIONS, SCALES, SCROLLINGS, SEARCH_MODES, SIZE_PARTS, SWATCHES, palette_of, save_pref, type Corners as CornerChoice, type Scale, type Palette, type Theme } from '../../lib/prefs'
+import { BACKDROPS, CARD_STYLES, CARD_TONES, CORNERS, DENSITIES, FEELS, LIGHT_RANGE, LYRICS_SIZES, PACES, PALETTES, PLACES, RADII, REGIONS, SCALES, SCROLLINGS, SEARCH_MODES, SIZE_PARTS, SWATCHES, WINDOW_LOOKS, palette_of, save_pref, type Corners as CornerChoice, type Scale, type Palette, type Theme } from '../../lib/prefs'
 import { useStore } from '../../lib/store'
 import { change_keybinds } from '../../state/keys'
 import { fetch_songs, library } from '../../state/library'
@@ -496,6 +496,7 @@ export function SettingsPage() {
     const ambient = useStore(fx, (s) => s.motion)
     const pace = useStore(ui, (s) => s.pace)
     const cover_accent = useStore(ui, (s) => s.cover_accent)
+    const window_look = useStore(ui, (s) => s.window_look)
     const density = useStore(ui, (s) => s.density)
     const card_style = useStore(ui, (s) => s.card_style)
     const card_tone = useStore(ui, (s) => s.card_tone)
@@ -565,6 +566,12 @@ export function SettingsPage() {
 
             <motion.div key={section ?? 'all'} initial={phone ? { opacity: 0, x: 24 } : false} animate={{ opacity: 1, x: 0 }} transition={spring.snappy} className='min-w-0'>
                 <Group id='appearance' title='Appearance'>
+                    {/* a phone's window is its own */}
+                    {!phone && (
+                        <Row title='Layout' hint={WINDOW_LOOKS.find((o) => o.id === window_look)?.hint}>
+                            <Pick value={window_look} options={WINDOW_LOOKS.map(({ id, label }) => ({ id, label }))} on_change={(next) => set_pref('window_look', next)} />
+                        </Row>
+                    )}
                     <Block title='Theme'>
                         <ThemePicker />
                     </Block>

@@ -150,7 +150,8 @@ function Skeleton({ rows = 5 }: { rows?: number }) {
  * Inline (a phone's search tab) the results are the page under the field
  * rather than a dropdown over it.
  */
-export function SearchBox({ inline = false }: { inline?: boolean }) {
+// whatever is passed in stands between an inline field and its results
+export function SearchBox({ inline = false, children }: { inline?: boolean; children?: React.ReactNode }) {
     const query = useStore(ui, (s) => s.query)
     const open = useStore(ui, (s) => s.search_open)
     const source = useStore(ui, (s) => s.source)
@@ -164,6 +165,10 @@ export function SearchBox({ inline = false }: { inline?: boolean }) {
     const loading = busy.includes(source)
     const input = useRef<HTMLInputElement>(null)
     const close = useCallback(() => ui.set({ search_open: false }), [])
+    // the last thing asked for: with the library's own matches above, what is
+    // typed is already being looked for, and only this says it went out
+    const [asked, set_asked] = useState('')
+    const unasked = children !== undefined && query.trim() !== '' && query !== asked
 
     useDismiss(open && !inline, close, { scroll: false })
 
@@ -204,7 +209,7 @@ export function SearchBox({ inline = false }: { inline?: boolean }) {
 
                 {!loading && !results.length && (
                     <p className='px-3 py-6 text-center text-[0.8125rem] text-balance text-muted'>
-                        {query.trim() ? 'Nothing found for that title' : mode === 'parallel' ? 'A title, searched on YouTube and SoundCloud at once' : 'A title, searched on one source at a time'}
+                        {unasked ? 'Press Enter to look on YouTube and SoundCloud' : query.trim() ? 'Nothing found for that title' : mode === 'parallel' ? 'A title, searched on YouTube and SoundCloud at once' : 'A title, searched on one source at a time'}
                     </p>
                 )}
 
@@ -241,7 +246,10 @@ export function SearchBox({ inline = false }: { inline?: boolean }) {
                     onChange={(e) => ui.set({ query: e.currentTarget.value })}
                     onFocus={() => ui.set({ search_open: true })}
                     onKeyDown={(e) => {
-                        if (e.key === 'Enter') void search()
+                        if (e.key === 'Enter') {
+                            set_asked(query)
+                            void search()
+                        }
                         if (e.key === 'Escape') {
                             ui.set({ search_open: false })
                             e.currentTarget.blur()
@@ -258,7 +266,7 @@ export function SearchBox({ inline = false }: { inline?: boolean }) {
                 )}
             </label>
 
-            {inline ? <div className='mt-4'>{listing}</div> : open && <Dropdown>{listing}</Dropdown>}
+            {inline ? <div className='mt-4'>{children}{listing}</div> : open && <Dropdown>{listing}</Dropdown>}
         </div>
     )
 }

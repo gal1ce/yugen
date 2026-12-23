@@ -31,6 +31,7 @@ import { Dock, TabBar, Back } from './components/layout/Phone'
 import { PhonePage } from './components/layout/Screens'
 import { usePhone } from './hooks/phone'
 import { set_scroll } from './state/bar'
+import { Table } from './components/table/Table'
 import { Ambient } from './components/fx/Ambient'
 import { usePalette } from './hooks/dark'
 import { set_pace, spring } from './lib/motion'
@@ -534,6 +535,7 @@ export default function App() {
     const panel_w = useStore(ui, (s) => s.panel_w)
     const narrow = useNarrow()
     const phone = usePhone()
+    const table = useStore(ui, (s) => s.window_look === 'table')
     const panel_open = !panel_hidden && !narrow
 
     useAppearance()
@@ -655,38 +657,44 @@ export default function App() {
     return (
         <MotionConfig reducedMotion='user'>
         <div className='relative flex h-full flex-col gap-2.5 p-2.5' onContextMenu={(e) => e.preventDefault()}>
-            <Room />
+            {table ? (
+                <Table />
+            ) : (
+                <>
+                    <Room />
 
-            {/* the gutters are columns of their own, so a hidden side column takes
-                its gutter with it and the page meets the window's edge cleanly */}
-            <div
-                className='relative grid min-h-0 flex-1 transition-[grid-template-columns] duration-300 ease-out data-[resizing]:transition-none'
-                style={{
-                    gridTemplateColumns: [
-                        sidebar_hidden ? '0rem' : column_css('sidebar', sidebar_w),
-                        sidebar_hidden ? '0rem' : '0.625rem',
-                        'minmax(0, 1fr)',
-                        panel_open ? '0.625rem' : '0rem',
-                        panel_open ? column_css('panel', panel_w) : '0rem',
-                    ].join(' '),
-                }}
-            >
-                {/* each side column in a cell of its own, so its handle can stand
-                    in the gutter beside it */}
-                <div className='relative col-start-1 grid min-h-0 min-w-0'>
-                    <Sidebar />
-                    {!sidebar_hidden && <Resizer column='sidebar' />}
-                </div>
-                <div className='col-start-3 grid min-h-0 min-w-0'>
-                    <Page />
-                </div>
-                <div className='relative col-start-5 grid min-h-0 min-w-0'>
-                    <NowPanel open={panel_open} />
-                    {panel_open && <Resizer column='panel' />}
-                </div>
-            </div>
+                    {/* the gutters are columns of their own, so a hidden side column takes
+                        its gutter with it and the page meets the window's edge cleanly */}
+                    <div
+                        className='relative grid min-h-0 flex-1 transition-[grid-template-columns] duration-300 ease-out data-[resizing]:transition-none'
+                        style={{
+                            gridTemplateColumns: [
+                                sidebar_hidden ? '0rem' : column_css('sidebar', sidebar_w),
+                                sidebar_hidden ? '0rem' : '0.625rem',
+                                'minmax(0, 1fr)',
+                                panel_open ? '0.625rem' : '0rem',
+                                panel_open ? column_css('panel', panel_w) : '0rem',
+                            ].join(' '),
+                        }}
+                    >
+                        {/* each side column in a cell of its own, so its handle can stand
+                            in the gutter beside it */}
+                        <div className='relative col-start-1 grid min-h-0 min-w-0'>
+                            <Sidebar />
+                            {!sidebar_hidden && <Resizer column='sidebar' />}
+                        </div>
+                        <div className='col-start-3 grid min-h-0 min-w-0'>
+                            <Page />
+                        </div>
+                        <div className='relative col-start-5 grid min-h-0 min-w-0'>
+                            <NowPanel open={panel_open} />
+                            {panel_open && <Resizer column='panel' />}
+                        </div>
+                    </div>
 
-            <PlayerBar />
+                    <PlayerBar />
+                </>
+            )}
 
             <Keys />
             <Overlays />
